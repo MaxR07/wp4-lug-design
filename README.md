@@ -1,113 +1,195 @@
-# WP4 – solar array lug and back-up plate sizing
+# Solar array lug and back-up plate sizing
 
-This is the Python code behind the attachment design in our AE2111-I WP4 report. It has two parts:
+**AE2111-I Spacecraft Design · Work Package 4 · Earth Spectral Orbiter**
 
-1. **Lug sizing** (report Section 2, Lug sizing): the pin hole **D1**, flange width **w** and flange thickness **t1**, with the Bruhn method from the WP4 reader and yield as the failure condition.
-2. **Back-up plate and fastener sizing** (report Section 3.1): the fastener diameter **D2**, the fastener positions and the plate size **W × H**, with a von Mises check on the fastener shank.
+> [!NOTE]
+> This README was written entirely by an AI assistant (Claude, by Anthropic). The numbers in it come from running the code in this repository.
 
-Both parts check all 8 launch load cases and report a margin of safety (MS) for each failure mode.
+This repository contains the Python code behind the solar array attachment designed in our WP4 report:
 
-## How to run
+| Part | What it sizes | Report section | Method |
+|---|---|---|---|
+| **1. Lug** | pin hole D1, flange width w, flange thickness t1 | Section 2, *Lug sizing* | Bruhn lug analysis (WP4 reader), yield as failure condition |
+| **2. Back-up plate** | fastener diameter D2, fastener positions, plate W × H | Section 3.1 | Mohr's circle + von Mises at the critical fastener |
 
-You need Python 3.9 or newer with `numpy` and `matplotlib` (`pip install -r requirements.txt`). The interface uses `tkinter`, which comes with Python.
+Both parts check all **8 launch load cases** and give a margin of safety (MS) for every failure mode.
 
+---
+
+## Contents
+
+- [Quick start](#quick-start)
+- [Results](#results)
+- [Loads](#loads)
+- [Part 1: lug sizing](#part-1-lug-sizing)
+- [Part 2: back-up plate and fastener sizing](#part-2-back-up-plate-and-fastener-sizing)
+- [Output files](#output-files)
+- [Repository structure](#repository-structure)
+
+---
+
+## Quick start
+
+Requires **Python 3.9+** with `numpy` and `matplotlib`. The interface uses `tkinter`, which comes with Python.
+
+```bash
+pip install -r requirements.txt
 ```
-python loads.py                                        # print the 8 design load cases (report Section 2, Launch Loads)
-python design_lug.py --check 10 47.5 6.5               # check the final lug: D1 w t1 in mm
-python design_lug.py                                   # full lug run: grid search for the lightest lug, LaTeX tables
-python backplate_sizing.py --material Ti-6Al-4V --direct 4   # back-up plate: 4 fasteners, as used in the report
-python lug_gui.py                                      # graphical interface for both parts
-```
 
-In the interface, the **Back-up plate sizing** tab gives the same result with the option *Direct: material + n at corners*, material Ti-6Al-4V and n = 4.
-
-## Loads (`loads.py`)
-
-The design loads at the pin centre are F = f_d · m · g0 · n and M = r_G × F, with:
-- attached mass m = 24.14 kg and the stowed centre of mass r_G;
-- the Ariane 6 load factors n_x = ±2, n_y = ±2 and n_z = −6 or +2.5, which gives 8 combinations;
-- the design factor f_d = 1.8975. It already contains the factor of safety and the 1.15 fitting factor, so the code uses SF = 1.0 on top of these loads.
-
-The load cases can also be read from a CSV file (`--loads file.csv`, columns `name,Fx_N,Fy_N,Fz_N,Mx_Nm,My_Nm,Mz_Nm`) or edited in the interface's *Load cases* tab.
-
-## Part 1: lug sizing (`lug.py`, `design_lug.py`)
-
-The lug is a clevis: two flanges with the system tang between them. Their mid-planes are d = h + t1 apart.
-
-1. **Loads per flange.** Fy and Fz are split equally over the two flanges. My and Mz are carried as opposite forces on the two flanges, F1 = M / d. Mx is carried by the lug, as the reader instructs.
-2. **Bruhn lug check for oblique loads** (reader 4.3), per flange, with F_ty instead of F_tu (design against yield):
-   - axial allowable = min(K_t · F_ty · (w − D1) · t1, K_bry · F_ty · D1 · t1);
-   - transverse allowable = K_ty · F_ty · D1 · t1, with K_ty from A_av / A_br;
-   - interaction: MS = 1 / (R_a^1.6 + R_tr^1.6)^0.625 − 1.
-   - The Bruhn curves (`bruhn_curves.py`) were read from the reader's charts, using the high-strength steel curves for Ti-6Al-4V. Outside a curve's plotted range the end value is used.
-3. **Bending from Fx:** one flange takes all of Fx as a cantilever of length L, σ = 6 · Fx · L / (w · t1²).
-4. **Combined root stress:** bending from Fx, in-plane bending from the flange's z-load and the axial stress from its y-load, added at the most critical corner of the root section.
-5. **Pin shear:** double shear, τ = P_flange / (π · D1² / 4), compared with the shear yield stress F_ty / √3 (von Mises).
-6. **Search:** `design_lug.py` evaluates every combination of D1, w and t1 in 0.5 mm steps and keeps the lightest design with every MS ≥ 0.
-
-**Result** (Ti-6Al-4V, F_ty = 827 MPa, h = 30 mm, L = 82 mm): D1 = 10 mm, w = 47.5 mm, t1 = 6.5 mm, mass 286 g (two flanges and pin).
-
-| Failure mode | MS (all in LC1) |
+| Command | What it does |
 |---|---|
-| Lug, oblique load (Bruhn) | 2.925 |
-| Root bending from Fx | 2.755 |
-| **Root combined stress** | **0.005** (governs) |
-| Pin shear | 1.094 |
+| `python loads.py` | Print the 8 design load cases |
+| `python design_lug.py --check 10 47.5 6.5` | Check the final lug (D1, w, t1 in mm) |
+| `python design_lug.py` | Search for the lightest lug and write the LaTeX tables |
+| `python backplate_sizing.py` | Size the back-up plate: Ti-6Al-4V, 4 fasteners (the report design) |
+| `python backplate_sizing.py --criterion tresca` | The same design, checked with Tresca for comparison |
+| `python lug_gui.py` | Graphical interface for both parts |
 
-## Part 2: back-up plate and fastener sizing (`backplate_sizing.py`, `fasteners.py`)
+`backplate_sizing.py` also accepts `--material`, `--n` (number of fasteners, a multiple of 4), `--sf`, the lug geometry (`--w --t1 --h --L`) and `--loads file.csv`. Run it with `--help` for the full list.
 
-Four fasteners are placed at the corners of the back-up plate, and the program solves for the fastener diameter.
+---
 
-1. **Loads at the wall.** The loads are moved from the pin to the plate over the distance L: Mx += L · Fz and Mz −= L · Fx.
-2. **Forces per fastener**, for every load case and every fastener (reader 4.5 – 4.8):
-   - in-plane (shear) force V_i: Fx / n and Fz / n, plus the torsion My · r_i / Σr²;
-   - out-of-plane (normal) force N_i: Fy / n, plus the bending terms Mx · dz_i / Σdz² and Mz · dx_i / Σdx².
-   - Only tension loads the fastener, N⁺ = max(N, 0). Compression goes through contact between the plate and the wall.
-3. **Stresses** over the fastener cross-section A = π · D2² / 4: σ = N⁺ / A and τ = V / A.
-4. **Mohr's circle** (plane stress): centre C = σ / 2, radius R = √((σ/2)² + τ²), so σ₁ = C + R and σ₂ = C − R.
-5. **von Mises:** σ_vm = √(σ₁² − σ₁σ₂ + σ₂²) = √(σ² + 3τ²) ≤ σ_y / SF.
-6. **Positions.** The fasteners sit at the corners, where the lever arms for the moments are largest:
-   - z at the plate edge, z = w/2 − 1.5 · D2. The plate is at least as tall as the lug (H ≥ w), so this costs nothing;
-   - x as close to the lug as the clearance allows, x = (h + 2 · t1)/2 + 1.5 · D2, which gives the smallest plate;
-   - plate W = 2 · (x + 1.5 · D2), H = w. The edge distance is 1.5 · D2 (reader 4.4).
-7. **Solve for D2.** Because all fasteners have the same area, the strength condition can be written in forces:
-   π · D2² / 4 · σ_y / SF = max over fasteners and load cases of √((N⁺)² + 3V²).
-   The positions depend on D2, so this one equation in D2 is solved by bisection. The result is rounded up to the next standard size (M3 – M12) and checked again at that size.
-8. **Hand check:** with all terms added as absolute values, N = (|Fy| + |Mx|/z + |Mz|/x)/4 and V = (√(Fx² + Fz²) + |My|/√(x² + z²))/4, which gives a slightly conservative D2.
+## Results
 
-**Result** (Ti-6Al-4V, σ_y = 827 MPa, SF = 1.0):
+### Lug (Ti-6Al-4V, F_ty = 827 MPa, h = 30 mm, L = 82 mm)
 
-- exact solution D2 = 4.81 mm → **4 × M5** at x = ±29.00 mm, z = ±16.25 mm;
-- back-up plate **73.0 × 47.5 mm**;
-- critical point: fastener 4 in LC1, N = 12 410 N and V = 5046 N, so σ = 632.0 MPa and τ = 257.0 MPa;
-- Mohr's circle: σ₁ = 723.3 MPa, σ₂ = −91.3 MPa;
-- von Mises stress 773.1 MPa, **MS = 0.070** (Tresca would give 814.7 MPa).
+**D1 = 10 mm · w = 47.5 mm · t1 = 6.5 mm · mass 286 g** (two flanges and pin)
 
-The program prints a note that the row pitch (6.5 · D2) is above the reader's 2 – 3 · D2. This is deliberate: the rows are placed at the plate edges to give Mx the longest lever arm. The report discusses this choice.
+| Failure mode | MS | Load case |
+|---|---:|:---:|
+| Lug, oblique load (Bruhn) | 2.925 | LC1 |
+| Flange root, bending from Fx | 2.755 | LC1 |
+| **Flange root, combined stress** | **0.005** | **LC1** (governs) |
+| Pin, double shear | 1.094 | LC1 |
 
-## Output files (`output/`)
+### Back-up plate (Ti-6Al-4V fasteners, σ_y = 827 MPa, SF = 1.0)
+
+**4 × M5 at x = ±29.00 mm, z = ±16.25 mm · plate 73.0 × 47.5 mm · MS = +0.070**
+
+| Quantity | Value |
+|---|---|
+| Exact required diameter | D2 = 4.81 mm → next standard size **M5** |
+| Critical point | fastener 4, load case LC1 |
+| Forces | N = 12 410 N (tension), V = 5046 N (shear) |
+| Stresses | σ = 632.0 MPa, τ = 257.0 MPa |
+| Principal stresses | σ₁ = 723.3 MPa, σ₂ = −91.3 MPa |
+| von Mises stress | **773.1 MPa** (Tresca: 814.7 MPa, MS = +0.015) |
+
+<p align="center">
+  <img src="output/fig_backplate_4xM5.png" width="48%" alt="Back-up plate layout with fastener forces">
+  <img src="output/fig_vonmises_4xM5.png" width="48%" alt="von Mises and Tresca yield envelopes with the design point">
+</p>
+
+---
+
+## Loads
+
+`loads.py` builds the design loads at the pin centre:
+
+$$\mathbf{F} = f_d \, m \, g_0 \, \mathbf{n}, \qquad \mathbf{M} = \mathbf{r}_G \times \mathbf{F}$$
+
+- attached mass m = 24.14 kg, stowed centre of mass r_G;
+- Ariane 6 load factors n_x = ±2, n_y = ±2 and n_z = −6 or +2.5, which gives 8 combinations;
+- design factor f_d = 1.8975. It already contains the factor of safety and the 1.15 fitting factor, so the code uses **SF = 1.0** on top of these loads.
+
+Load cases can also be read from a CSV file (`--loads file.csv`, columns `name,Fx_N,Fy_N,Fz_N,Mx_Nm,My_Nm,Mz_Nm`) or edited in the interface's *Load cases* tab.
+
+---
+
+## Part 1: lug sizing
+
+*Files: `lug.py`, `design_lug.py`, `bruhn_curves.py`, `materials.py`*
+
+The lug is a **clevis**: two flanges with the system tang between them, with the flange mid-planes d = h + t1 apart.
+
+1. **Loads per flange.** Fy and Fz are split equally over the two flanges. My and Mz are carried as opposite forces on the flanges, F1 = M / d. Mx is carried by the lug, as the reader instructs.
+2. **Bruhn lug check for oblique loads** (reader 4.3), per flange, with F_ty instead of F_tu (design against yield):
+
+   $$P_{ax,allow} = \min\left(K_t F_{ty} (w - D_1) t_1,\; K_{bry} F_{ty} D_1 t_1\right), \qquad P_{tr,allow} = K_{ty} F_{ty} D_1 t_1$$
+
+   $$MS = \left(R_a^{1.6} + R_{tr}^{1.6}\right)^{-1/1.6} - 1$$
+
+   The Bruhn charts are digitised in `bruhn_curves.py`. Ti-6Al-4V uses the high-strength steel curves, and outside a curve's plotted range its end value is used.
+3. **Bending from Fx.** One flange takes all of Fx as a cantilever of length L: σ = 6 Fx L / (w t1²).
+4. **Combined root stress.** Bending from Fx, in-plane bending from the flange's z-load and the axial stress from its y-load, added at the most critical corner of the root section.
+5. **Pin shear.** Double shear, τ = P_flange / (π D1² / 4), compared with the shear yield stress F_ty / √3 (von Mises in pure shear).
+6. **Search.** `design_lug.py` evaluates every combination of D1, w and t1 in 0.5 mm steps and keeps the lightest design with every MS ≥ 0.
+
+---
+
+## Part 2: back-up plate and fastener sizing
+
+*Files: `backplate_sizing.py`, `fasteners.py`*
+
+Four fasteners sit at the **corners** of the back-up plate, where the lever arms for the moments are largest. The program solves for the fastener diameter.
+
+**1. Loads at the wall.** The loads are moved from the pin to the plate over the distance L:
+
+$$M_{x,w} = M_x + L F_z, \qquad M_{y,w} = M_y, \qquad M_{z,w} = M_z - L F_x$$
+
+**2. Forces per fastener** (reader 4.5 – 4.8), for every fastener and every load case:
+
+$$V_i = \sqrt{F_{x,i}^2 + F_{z,i}^2}, \quad F_{x,i} = \frac{F_x}{n} + \frac{M_{y,w} A_i d_{z,i}}{\sum A_j r_j^2}, \quad F_{z,i} = \frac{F_z}{n} - \frac{M_{y,w} A_i d_{x,i}}{\sum A_j r_j^2}$$
+
+$$N_i = \frac{F_y}{n} - \frac{M_{x,w} A_i d_{z,i}}{\sum A_j d_{z,j}^2} + \frac{M_{z,w} A_i d_{x,i}}{\sum A_j d_{x,j}^2}, \qquad N_i^+ = \max(N_i, 0)$$
+
+Only tension loads the fastener. Compression goes through contact between the plate and the wall.
+
+**3. Stresses, Mohr's circle and von Mises** over the fastener cross-section A = π D2² / 4:
+
+$$\sigma = \frac{N_i^+}{A}, \quad \tau = \frac{V_i}{A}, \qquad \sigma_{1,2} = \frac{\sigma}{2} \pm \sqrt{\left(\frac{\sigma}{2}\right)^2 + \tau^2}$$
+
+$$\sigma_{vm} = \sqrt{\sigma_1^2 - \sigma_1 \sigma_2 + \sigma_2^2} = \sqrt{\sigma^2 + 3\tau^2} \le \frac{\sigma_y}{SF}$$
+
+**4. Positions.** They depend on D2 (edge distance 1.5 D2, reader 4.4):
+
+| | Rule | Why |
+|---|---|---|
+| Rows | z = w/2 − 1.5 D2 | at the plate edge; the plate is at least as tall as the lug (H ≥ w), so this costs nothing |
+| Columns | x = (h + 2 t1)/2 + 1.5 D2 | as close to the lug flanges as the clearance allows, for the smallest plate |
+| Plate | W = 2 (x + 1.5 D2), H = w | |
+
+**5. Solve for D2.** All fasteners have the same area, so the area comes out of the square root and the strength condition can be written in forces:
+
+$$\frac{\pi D_2^2}{4} \cdot \frac{\sigma_y}{SF} = \max_{i,\,LC} \sqrt{\left(N_i^+\right)^2 + 3 V_i^2}$$
+
+Because the positions change with D2, this single equation is solved by **bisection**. The result is rounded up to the next standard size (M3 – M12) and checked again at that size.
+
+**6. Hand check.** With all terms added as absolute values, N = (|Fy| + |Mx|/z + |Mz|/x)/4 and V = (√(Fx² + Fz²) + |My|/√(x² + z²))/4. This gives a slightly conservative D2 = 4.92 mm, against 4.81 mm exact.
+
+> **Row pitch.** The program notes that the row pitch (6.5 D2) is above the reader's 2 – 3 D2 guideline. This is deliberate: the rows are placed at the plate edges to give Mx the longest lever arm, without making the plate larger. The report discusses this choice.
+
+In the interface, the **Back-up plate sizing** tab runs the same solve. Click *Size back-up plate* to see the Mohr's circle, the von Mises envelope, the forces on every fastener and a to-scale drawing of the plate.
+
+---
+
+## Output files
+
+All files in `output/` are written by the scripts. Figures are saved as vector PDF (for LaTeX) and PNG.
 
 | File | Content |
 |---|---|
 | `lug_loads.csv`, `tab_lug_loads.tex` | The 8 design load cases |
 | `tab_lug_design.tex`, `tab_lug_materials.tex` | Lug design and its margins of safety |
 | `tab_backplate_sizing.tex` | Back-up plate design and the critical fastener |
-| `tab_backplate_coordinates.tex`, `backplate_coordinates.csv` | Fastener positions and their forces in LC1 |
+| `tab_backplate_coordinates.tex`, `backplate_coordinates.csv` | Fastener positions and forces in LC1 |
 | `fig_backplate_4xM5` | The back-up plate to scale, with the fastener forces |
 | `fig_mohr_4xM5` | Mohr's circle of the critical fastener |
-| `fig_vonmises_4xM5` | von Mises (and Tresca) yield envelope with the design point |
+| `fig_vonmises_4xM5` | von Mises and Tresca yield envelopes with the design point |
 
-Each figure is saved as a vector PDF and as a PNG.
+---
 
-## Files
+## Repository structure
 
-| File | What it does |
-|---|---|
-| `loads.py` | The 8 launch load cases; reads and writes load-case CSV files |
-| `materials.py` | Lug material data (Ti-6Al-4V, Al 7075-T6) |
-| `bruhn_curves.py` | Bruhn charts D1.12 (K_t), D1.14 (K_bry) and D1.15 (K_ty) |
-| `lug.py` | Lug analysis: loads per flange, Bruhn check, root stresses, pin shear, mass |
-| `design_lug.py` | Lug grid search and LaTeX export |
-| `fasteners.py` | Standard fastener sizes, loads at the wall and the force on each fastener |
-| `backplate_sizing.py` | Back-up plate sizing: von Mises check, direct solve, report tables and figures |
-| `lug_gui.py` | Graphical interface for both parts |
+```
+├── loads.py              # the 8 launch load cases; CSV import and export
+├── materials.py          # lug material data (Ti-6Al-4V, Al 7075-T6)
+├── bruhn_curves.py       # digitised Bruhn charts D1.12 (K_t), D1.14 (K_bry), D1.15 (K_ty)
+├── lug.py                # lug analysis: loads per flange, Bruhn check, root stresses, pin shear, mass
+├── design_lug.py         # lug grid search and LaTeX export
+├── fasteners.py          # standard fastener sizes, loads at the wall, force on each fastener
+├── backplate_sizing.py   # back-up plate sizing: Mohr's circle, von Mises, direct solve, tables and figures
+├── lug_gui.py            # graphical interface for both parts
+├── requirements.txt
+└── output/               # tables, CSV files and figures used in the report
+```

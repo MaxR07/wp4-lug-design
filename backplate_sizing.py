@@ -1,40 +1,31 @@
-"""Back-up plate sizing with Mohr's circle + von Mises (WP4 reader 4.4 - 4.8).
+"""Back-up plate and fastener sizing with Mohr's circle + von Mises (WP4 reader 4.4 - 4.8).
 
-Idea
-----
-At every fastener the joint carries an in-plane shear force V_i (from Fx, Fz and My, reader 4.6)
-and a normal force N_i (from Fy, Mx and Mz, reader 4.8). Over the fastener cross-section
-A = pi r^2 this gives
-        tau = V / A          sigma = N / A
+Method
+------
+n fasteners (default 4) sit at the corners of the back-up plate, where the lever arms for the
+moments are largest. At every fastener the joint carries an in-plane shear force V_i (from Fx, Fz
+and My, reader 4.6) and a normal force N_i (from Fy, Mx and Mz, reader 4.8). Only tension loads the
+fastener: N+ = max(N, 0). Over the fastener cross-section A = pi D^2 / 4 this gives
+        tau = V / A          sigma = N+ / A
 Mohr's circle (plane stress, sigma_3 = 0):
         centre C = sigma / 2,   radius R = sqrt((sigma/2)^2 + tau^2)
         sigma_1 = C + R,        sigma_2 = C - R  (<= 0),   tau_max = R
-von Mises (default, reader eq. 4.8):
+von Mises:
         sigma_vm = sqrt(sigma_1^2 - sigma_1 sigma_2 + sigma_2^2) = sqrt(sigma^2 + 3 tau^2) <= sigma_y / SF
-        ->  sigma_y,req = SF * sqrt(N^2 + 3 V^2) / (pi r^2)
-Tresca (--criterion tresca, for comparison):
-        sigma_1 - sigma_2 = 2 R = sqrt(sigma^2 + 4 tau^2)   ->  sqrt(N^2 + 4 V^2)
-In general: sigma_y,req = SF * sqrt(N^2 + k V^2) / (pi r^2) with k = 3 (von Mises) or 4 (Tresca).
+Tresca (--criterion tresca, for comparison): sigma_1 - sigma_2 = sqrt(sigma^2 + 4 tau^2).
 
-Ways to use it
---------------
-1. Material unknown, size chosen (--size M5 or --radius 2.5):
-       required yield strength  ->  list of materials that are strong enough.
-2. Material known (--material Ti-6Al-4V):
-       required radius  r_req = sqrt(SF * Q / (pi sigma_y)),  Q = max_i,LC sqrt(N_i^2 + k V_i^2).
-3. Material and number of fasteners known (--direct 4): radius and corner positions in one solve.
-
-Coordinates
------------
-V_i and N_i depend on where the fasteners are, and the minimum spacing depends on the radius
-(pitch 2-3 D, edge 1.5 D, reader 4.4). So for every layout (columns per side x rows, pitch, edge)
-the program iterates radius <-> coordinates until they agree, rounds up to a standard metric size,
-and keeps the layout with the smallest plate.
+Positions (they depend on D):
+        z = w/2 - 1.5 D                   (rows at the plate edge; the plate is as tall as the lug)
+        x = (h + 2 t1)/2 + 1.5 D          (columns as close to the lug as the clearance allows)
+All fasteners have the same area, so the strength condition is written in forces,
+        pi D^2 / 4 * sigma_y / SF = max over fasteners and load cases of sqrt((N+)^2 + 3 V^2),
+and solved for D by bisection. The result is rounded up to the next standard size (M3 - M12)
+and checked again at that size.
 
 Run:
-    python backplate_sizing.py --material Ti-6Al-4V
-    python backplate_sizing.py --size M5
-    python backplate_sizing.py --material "Steel 12.9" --no-my --sf 1.0
+    python backplate_sizing.py                          # Ti-6Al-4V, 4 fasteners (the design in the report)
+    python backplate_sizing.py --material "Al 7075-T6" --n 8
+    python backplate_sizing.py --criterion tresca       # same, checked with Tresca
 """
 import argparse
 import csv
@@ -65,11 +56,8 @@ MATERIALS = {
     "Steel 12.9":       (1100e6, 7850),
 }
 
-N_COLS = (1, 2)
-N_ROWS = (1, 2, 3, 4, 5, 6)
-PITCH_METAL = (2.0, 2.5, 3.0)
-PITCH_COMPOSITE = (4.0, 4.5, 5.0)
-EDGE_FACTORS = (1.5, 2.0)
+PITCH = 2.0      # minimum column pitch, in D (reader 4.4: 2-3 D for a metal plate)
+EDGE = 1.5       # edge distance, in D (reader 4.4: at least 1.5 D)
 SIZES = list(fs.FASTENERS)
 
 
@@ -126,25 +114,18 @@ class Mohr:
         return self.von_mises if CRITERION == "von_mises" else self.tresca
 
 
-# ------------------------------------------------------------------ layout geometry
-def layout(n_cols, n_rows, pitch_f, edge_f, D, lug_w, lug_t1, lug_h, spread=False):
-    """Fastener coordinates (x, z) and plate size for fastener diameter D (all in m).
-    Columns on both sides of the lug, symmetric about the lug centre (reader Fig. 4.4).
-
-    spread=False: rows at exactly pitch_f * D (reader: 2-3 D), centred on the lug.
-    spread=True : pitch_f * D is only the minimum; the rows are spread evenly over the full plate
-                  height, keeping the edge distance. The plate is at least as tall as the lug (w),
-                  so this gives Mx a longer lever arm without making the plate bigger.
-    """
+# ------------------------------------------------------------------ fastener positions
+def corner_layout(n, D, geo, pitch_f=PITCH, edge_f=EDGE):
+    """n fasteners (multiple of 4) at the corners of the plate: two rows at z = +-(H/2 - e) and
+    n/4 columns per side, starting as close to the lug flanges as the clearance allows.
+    geo = (lug_w, lug_t1, lug_h) in m. Returns the coordinates x, z and the plate size W, H."""
+    lug_w, lug_t1, lug_h = geo
     pitch, edge = pitch_f * D, edge_f * D
     half_lug = (lug_h + 2 * lug_t1) / 2
-    x1 = half_lug + max(edge, D + 1e-3)     # clear the flange by about a washer radius (~D) + 1 mm
-    xs = [x1 + i * pitch for i in range(n_cols)]
-    H = max((n_rows - 1) * pitch + 2 * edge, lug_w)
-    if spread and n_rows > 1:
-        zs = list(np.linspace(-(H / 2 - edge), H / 2 - edge, n_rows))
-    else:
-        zs = [(j - (n_rows - 1) / 2) * pitch for j in range(n_rows)]
+    x1 = half_lug + max(edge, D + 1e-3)     # clear the flange by the edge distance (at least ~washer radius + 1 mm)
+    xs = [x1 + i * pitch for i in range(n // 4)]
+    H = max(pitch + 2 * edge, lug_w)        # at least as tall as the lug
+    zs = [-(H / 2 - edge), H / 2 - edge]    # rows at the plate edge
     x = np.array([s * xc for s in (-1, 1) for xc in xs for _ in zs])
     z = np.array([zc for _ in (-1, 1) for _ in xs for zc in zs])
     W = 2 * (xs[-1] + edge)
@@ -170,14 +151,11 @@ def critical_load(x, z, cases, L, include_My=True, include_Mx=True):
     return best
 
 
-# ------------------------------------------------------------------ the two modes
+# ------------------------------------------------------------------ the direct solve
 @dataclass
 class Design:
-    n_cols: int
-    n_rows: int
-    pitch_f: float
-    edge_f: float
-    D_req: float = np.nan        # continuous required diameter [m] (material mode)
+    n_cols: int                  # columns per side
+    D_req: float = np.nan        # continuous required diameter [m]
     size: str = ""
     D: float = np.nan            # diameter used [m]
     x: np.ndarray = field(default=None, repr=False)
@@ -187,11 +165,10 @@ class Design:
     Q: float = np.nan
     crit: dict = field(default=None, repr=False)
     sigma_y_req: float = np.nan
-    spread: bool = False
 
     @property
     def n(self):
-        return 2 * self.n_cols * self.n_rows
+        return 4 * self.n_cols
 
     @property
     def area(self):
@@ -199,84 +176,27 @@ class Design:
 
     @property
     def row_pitch(self):
-        """Actual distance between rows, in units of D (nan for a single row)."""
+        """Distance between the two rows, in units of D."""
         zs = np.unique(np.round(self.z, 9))
-        return float(np.min(np.diff(zs)) / self.D) if len(zs) > 1 and np.isfinite(self.D) else np.nan
+        return float(np.min(np.diff(zs)) / self.D) if len(zs) > 1 else np.nan
 
     def label(self):
-        if getattr(self, "map_point", False):
-            return f"{self.n:>2} x {self.size} at the corners of its smallest plate (map)"
-        if getattr(self, "plate_solved", False):
-            return f"{self.n:>2} x {self.size} at the corners ({self.n_cols} col/side x 2 rows), plate solved"
-        if getattr(self, "direct", False):
-            return f"{self.n:>2} fasteners at the corners ({self.n_cols} col/side x 2 rows), direct solve"
-        if self.spread and self.n_rows > 1 and np.isfinite(self.row_pitch):
-            pitch = f"row pitch {self.row_pitch:.1f}D (spread)"
-        else:
-            pitch = f"pitch {self.pitch_f:.1f}D"
-        return f"{self.n:>2} fasteners ({self.n_cols} col/side x {self.n_rows} rows), {pitch}, edge {self.edge_f:.1f}D"
+        return f"{self.n} x {self.size} at the corners ({self.n_cols} column(s) per side, 2 rows)"
 
 
-def size_for_material(d, sigma_y, sf, cases, L, geo, **kw):
-    """Material known: iterate radius <-> coordinates, then round up to a standard size."""
-    D = 3e-3
-    for _ in range(100):
-        x, z, W, H = layout(d.n_cols, d.n_rows, d.pitch_f, d.edge_f, D, *geo, spread=d.spread)
-        Q, crit = critical_load(x, z, cases, L, **kw)
-        if not np.isfinite(Q):
-            return None                     # mechanism, e.g. one row cannot carry Mx
-        D_new = 2 * np.sqrt(sf * Q / (np.pi * sigma_y))
-        if abs(D_new - D) < 1e-7:
-            break
-        D = D_new
-    d.D_req = D_new
-    std = [s for s in SIZES if fs.FASTENERS[s]["d"] * 1e-3 >= d.D_req - 1e-9]
-    if not std:
-        return None                         # larger than M12
-    return evaluate_size(d, std[0], sf, cases, L, geo, **kw)
+def solve_direct(n, sigma_y, sf, cases, L, geo, **kw):
+    """Material and number of fasteners fixed: solve the strength equation for the diameter.
 
+        pi D^2 / 4 * sigma_y / SF = Q(D) = max sqrt((N+)^2 + k V^2)
 
-def evaluate_size(d, size, sf, cases, L, geo, **kw):
-    """Size known: coordinates for this size and the required yield strength."""
-    d.size = size
-    d.D = fs.FASTENERS[size]["d"] * 1e-3
-    d.x, d.z, d.W, d.H = layout(d.n_cols, d.n_rows, d.pitch_f, d.edge_f, d.D, *geo, spread=d.spread)
-    d.Q, d.crit = critical_load(d.x, d.z, cases, L, **kw)
-    if not np.isfinite(d.Q):
-        return None
-    d.sigma_y_req = sf * d.Q / (np.pi * d.D ** 2 / 4)
-    return d
-
-
-def corner_layout(n, D, geo, pitch_f, edge_f=1.5, x_outer=None):
-    """n fasteners (multiple of 4) at the corners: 2 rows at z = +-(H/2 - e), n/4 columns per side
-    starting as close to the lug as the clearance allows. x_outer (m) optionally pushes the outer
-    column further out (a wider plate chosen by the user)."""
-    x, z, W, H = layout(n // 4, 2, pitch_f, edge_f, D, *geo, spread=True)
-    if x_outer is not None:
-        shift = x_outer - np.max(np.abs(x))
-        if shift > 0:
-            x = np.sign(x) * (np.abs(x) + shift)
-            W += 2 * shift
-    return x, z, W, H
-
-
-def solve_direct(n, sigma_y, sf, cases, L, geo, composite=False, x_outer=None, **kw):
-    """Material and number of fasteners fixed: solve the strength equation for the diameter directly.
-
-        pi D^2 / 4 * sigma_y / SF = Q(D) = max sqrt(N^2 + k V^2)
-
-    The fasteners sit at the corners (largest lever arms for the moments). z is at the plate edge,
-    which costs nothing because the plate is as tall as the lug; x is as close to the lug as the
-    clearance allows (smallest plate) unless x_outer is given. One equation, one unknown (D):
-    solved by bisection, then rounded up to a standard size and checked at that size.
+    One equation, one unknown (D): solved by bisection, then rounded up to a standard size and
+    checked again at that size (the positions change with D).
     """
     if n % 4 or n < 4:
         raise ValueError("n must be a multiple of 4 (fasteners at the corners)")
-    pitch_f = (PITCH_COMPOSITE if composite else PITCH_METAL)[0]
 
     def f(D):
-        x, z, _, _ = corner_layout(n, D, geo, pitch_f, x_outer=x_outer)
+        x, z, _, _ = corner_layout(n, D, geo)
         return np.pi * D ** 2 / 4 * sigma_y / sf - critical_load(x, z, cases, L, **kw)[0]
 
     lo, hi = 0.5e-3, 40e-3
@@ -285,14 +205,13 @@ def solve_direct(n, sigma_y, sf, cases, L, geo, composite=False, x_outer=None, *
     for _ in range(80):
         mid = (lo + hi) / 2
         lo, hi = (mid, hi) if f(mid) < 0 else (lo, mid)
-    d = Design(n // 4, 2, pitch_f, 1.5, spread=True)
-    d.direct, d.x_outer = True, x_outer
+    d = Design(n // 4)
     d.D_req = hi
     for size in SIZES:                       # smallest standard size that passes at its own positions
         if fs.FASTENERS[size]["d"] * 1e-3 < d.D_req - 1e-9:
             continue
         d.size, d.D = size, fs.FASTENERS[size]["d"] * 1e-3
-        d.x, d.z, d.W, d.H = corner_layout(n, d.D, geo, pitch_f, x_outer=x_outer)
+        d.x, d.z, d.W, d.H = corner_layout(n, d.D, geo)
         d.Q, d.crit = critical_load(d.x, d.z, cases, L, **kw)
         d.sigma_y_req = sf * d.Q / (np.pi * d.D ** 2 / 4)
         if d.sigma_y_req <= sigma_y:
@@ -320,302 +239,10 @@ def hand_estimate(d, cases, L, sigma_y, sf, include_My=True, include_Mx=True):
     Q = np.sqrt(N ** 2 + k_shear() * V ** 2)
     return dict(x=x, z=z, N=N, V=V, Q=Q, r_req=np.sqrt(sf * Q / (np.pi * sigma_y)))
 
-
-def corner_positions(n, D, x_inner, z, pitch_f):
-    """n fasteners (multiple of 4): n/4 columns per side starting at x_inner, two rows at z = +-z."""
-    xs = [x_inner + i * pitch_f * D for i in range(n // 4)]
-    x = np.array([s * xc for s in (-1, 1) for xc in xs for _ in (0, 1)])
-    zz = np.array([zc for _ in (-1, 1) for _ in xs for zc in (-z, z)])
-    return x, zz
-
-
-def solve_plate(n, size, sigma_y, sf, cases, L, geo, composite=False, x_range=80e-3, x_step=1e-3, **kw):
-    """Material, fastener size and number of fasteners fixed: solve the plate size.
-
-    The fastener can carry  sqrt(N^2 + k V^2) <= C = sigma_y * pi D^2 / 4 / SF.
-    The moment forces drop with the distance from the neutral axis (the fastener c.g.), so for a
-    given column position x the required distance z_req of the rows from the neutral axis follows
-    from  max sqrt(N^2 + k V^2) (x, z_req) = C  (solved by bisection over z). Then
-        W = 2 (x_outer + 1.5 D),   H = max(w_lug, 2 (z_req + 1.5 D)).
-    x starts as close to the lug as the clearance allows and is swept outwards; the x that gives
-    the smallest plate area is kept. If the lug width already gives a plate tall enough, the rows
-    are put at its edge (more margin for free).
-    """
-    if n % 4 or n < 4:
-        raise ValueError("n must be a multiple of 4 (fasteners at the corners)")
-    D = fs.FASTENERS[size]["d"] * 1e-3
-    A, e = np.pi * D ** 2 / 4, 1.5 * D
-    pitch_f = (PITCH_COMPOSITE if composite else PITCH_METAL)[0]
-    lug_w, lug_t1, lug_h = geo
-    x_min = (lug_h + 2 * lug_t1) / 2 + max(e, D + 1e-3)
-    cap = sigma_y * A / sf
-    z_min = pitch_f * D / 2                    # the two rows at least one pitch apart
-
-    def q(x_in, z):
-        return critical_load(*corner_positions(n, D, x_in, z, pitch_f), cases, L, **kw)[0]
-
-    best, at_min = None, None
-    for x_in in np.arange(x_min, x_min + x_range + 1e-9, x_step):
-        if q(x_in, z_min) <= cap:
-            z_req = z_min
-        else:
-            lo, hi = z_min, 0.5
-            if q(x_in, hi) > cap:
-                continue                       # even z = 500 mm is not enough at this x
-            for _ in range(50):
-                mid = (lo + hi) / 2
-                lo, hi = (mid, hi) if q(x_in, mid) > cap else (lo, mid)
-            z_req = hi
-        x_out = x_in + (n // 4 - 1) * pitch_f * D
-        W, H = 2 * (x_out + e), max(lug_w, 2 * (z_req + e))
-        cand = (W * H, W, x_in, z_req, H)
-        if at_min is None:
-            at_min = cand
-        if best is None or cand[0] < best[0] - 1e-12:
-            best = cand
-    if best is None:
-        return None
-    _, W, x_in, z_req, H = best
-    z_use = H / 2 - e                          # rows at the plate edge
-    d = Design(n // 4, 2, pitch_f, 1.5, spread=True)
-    d.plate_solved, d.z_req, d.x_in = True, z_req, x_in
-    d.at_min_x = dict(x=at_min[2], z_req=at_min[3], W=at_min[1], H=at_min[4]) if at_min else None
-    d.size, d.D, d.D_req = size, D, D
-    d.x, d.z = corner_positions(n, D, x_in, z_use, pitch_f)
-    d.W, d.H = W, H
-    d.Q, d.crit = critical_load(d.x, d.z, cases, L, **kw)
-    d.sigma_y_req = sf * d.Q / A
-    return d
-
-
-def hand_z(d, cases, L, sigma_y, sf, include_My=True, include_Mx=True):
-    """Closed-form distance from the neutral axis for 4 fasteners (conservative, absolute values):
-
-        allowed normal force   N_allow = sqrt(C^2 - k V^2),   C = sigma_y pi D^2 / (4 SF)
-        V = (sqrt(Fx^2 + Fz^2) + |My| / r) / n         (r at the solved position)
-        N = (|Fy| + |Mx| / z + |Mz| / x) / n  = N_allow   ->   z_req = |Mx| / (n N_allow - |Fy| - |Mz| / x)
-    """
-    x, z = float(np.max(np.abs(d.x))), float(np.max(np.abs(d.z)))
-    Fs = [fs.loads_at_plate(lc, L, include_My, include_Mx) for lc in cases]
-    Fy = max(abs(F[1]) for F, _ in Fs)
-    Fxz = max(np.hypot(F[0], F[2]) for F, _ in Fs)
-    Mx = max(abs(M[0]) for _, M in Fs)
-    My = max(abs(M[1]) for _, M in Fs)
-    Mz = max(abs(M[2]) for _, M in Fs)
-    C = sigma_y * np.pi * d.D ** 2 / 4 / sf
-    V = (Fxz + My / np.hypot(x, z)) / d.n
-    if k_shear() * V ** 2 >= C ** 2:
-        return None
-    N_allow = np.sqrt(C ** 2 - k_shear() * V ** 2)
-    denom = d.n * N_allow - Fy - Mz / x
-    return dict(V=V, N_allow=N_allow, z_req=Mx / denom if denom > 0 else np.inf, x=x)
-
-
-# ------------------------------------------------------------------ the D - plate size curve
-def envelope_loads(cases, L, include_My=True, include_Mx=True):
-    """Largest absolute value of every load term at the plate over all load cases (conservative envelope)."""
-    Fs = [fs.loads_at_plate(lc, L, include_My, include_Mx) for lc in cases]
-    return dict(Fy=max(abs(F[1]) for F, _ in Fs), Fxz=max(np.hypot(F[0], F[2]) for F, _ in Fs),
-                Mx=max(abs(M[0]) for _, M in Fs), My=max(abs(M[1]) for _, M in Fs),
-                Mz=max(abs(M[2]) for _, M in Fs))
-
-
-def curve_terms(n, D, z, env, geo, pitch_f):
-    """N and V on the worst (corner) fastener for n fasteners at the corners (closed form).
-
-    Columns per side c = n/4 at x_j = x_1 + (j-1) p D, x_1 = (h + 2 t1)/2 + max(1.5 D, D + 1 mm);
-    two rows at +-z, so  sum z^2 = n z^2,  sum x^2 = 4 sum_j x_j^2,  r_o = sqrt(x_o^2 + z^2).
-        N = |Fy|/n + |Mx|/(n z) + |Mz| x_o / (4 sum_j x_j^2)
-        V = sqrt(Fx^2 + Fz^2)/n + |My| r_o / (4 sum_j x_j^2 + n z^2)
-    """
-    lug_w, lug_t1, lug_h = geo
-    x1 = (lug_h + 2 * lug_t1) / 2 + max(1.5 * D, D + 1e-3)
-    xs = x1 + np.arange(n // 4) * pitch_f * D
-    sx2 = 4 * np.sum(xs ** 2)
-    xo = xs[-1]
-    N = env["Fy"] / n + env["Mx"] / (n * z) + env["Mz"] * xo / sx2
-    V = env["Fxz"] / n + env["My"] * np.hypot(xo, z) / (sx2 + n * z ** 2)
-    return N, V, xo
-
-
-def curve_z(n, D, sigma_y, sf, env, geo, pitch_f):
-    """Solve the curve equation for z at a given D:
-
-        N(D, z)^2 + k V(D, z)^2 = ( sigma_y pi D^2 / (4 SF) )^2        (k = 3 von Mises, 4 Tresca)
-
-    The left side falls monotonically with z, so bisection gives the unique root (or z_min if the
-    fastener is already strong enough with the rows one pitch apart)."""
-    C = sigma_y * np.pi * D ** 2 / 4 / sf
-    z_min = pitch_f * D / 2
-
-    def g(z):
-        N, V, _ = curve_terms(n, D, z, env, geo, pitch_f)
-        return N ** 2 + k_shear() * V ** 2 - C ** 2
-
-    if g(z_min) <= 0:
-        return z_min
-    lo, hi = z_min, 1.0
-    if g(hi) > 0:
-        return np.inf
-    for _ in range(60):
-        mid = (lo + hi) / 2
-        lo, hi = (mid, hi) if g(mid) > 0 else (lo, mid)
-    return hi
-
-
-def curve(n, sigma_y, sf, cases, L, geo, D_values, composite=False, **kw):
-    """Points (D, z, W, H, area) on the curve of all valid combinations of fastener diameter and plate size."""
-    env = envelope_loads(cases, L, **kw)
-    pitch_f = (PITCH_COMPOSITE if composite else PITCH_METAL)[0]
-    pts = []
-    for D in D_values:
-        z = curve_z(n, D, sigma_y, sf, env, geo, pitch_f)
-        _, _, xo = curve_terms(n, D, max(z, 1e-6), env, geo, pitch_f) if np.isfinite(z) else (0, 0, np.nan)
-        W = 2 * (xo + 1.5 * D)
-        H = max(geo[0], 2 * (z + 1.5 * D))
-        pts.append(dict(D=D, z=z, W=W, H=H, area=W * H, x=xo))
-    return pts, env
-
-
-# ------------------------------------------------------------------ plate width x height map
-def _corner_geometry(n, D, W, H, geo, pitch_f):
-    """Fasteners at the plate corners for plate W x H: outer column at W/2 - 1.5D, rows at +-(H/2 - 1.5D).
-    Returns the column positions (inner..outer), z, and whether the layout fits (clear of the lug flanges,
-    rows at least one pitch apart)."""
-    lug_w, lug_t1, lug_h = geo
-    e = 1.5 * D
-    xo, z = W / 2 - e, H / 2 - e
-    c = n // 4
-    xs = [xo - (c - 1 - j) * pitch_f * D for j in range(c)]
-    x_min = (lug_h + 2 * lug_t1) / 2 + np.maximum(e, D + 1e-3)
-    fits = (xs[0] >= x_min - 1e-12) & (2 * z >= pitch_f * D - 1e-12) & (H >= lug_w - 1e-12)
-    return xs, z, fits
-
-
-def _grid_Q(n, D, W, H, loads, geo, pitch_f):
-    """max over load cases and fasteners of sqrt(N^2 + k V^2) (N = tension only), vectorised over the grid.
-    Same formulas as fasteners.fastener_forces for a symmetric corner pattern (c.g. at the lug centre)."""
-    xs, z, fits = _corner_geometry(n, D, W, H, geo, pitch_f)
-    sx2 = 4 * sum(x ** 2 for x in xs)
-    sz2 = n * z ** 2
-    sr2 = sx2 + sz2
-    k = k_shear()
-    Q = np.zeros(np.broadcast(D, W, H).shape)
-    for F, M in loads:
-        Fx, Fy, Fz = F
-        Mx, My, Mz = M
-        for sx in (-1, 1):
-            for xj in xs:
-                for sz in (-1, 1):
-                    dx, dz = sx * xj, sz * z
-                    T = Fy / n - Mx * dz / sz2 + Mz * dx / sx2
-                    Vx = Fx / n + My * dz / sr2
-                    Vz = Fz / n - My * dx / sr2
-                    Q = np.maximum(Q, np.sqrt(np.maximum(T, 0) ** 2 + k * (Vx ** 2 + Vz ** 2)))
-    return Q, fits
-
-
-def plate_map(n, sigma_y, sf, cases, L, geo, W, H, composite=False, include_My=True, include_Mx=True):
-    """For every plate W x H (arrays, m): the required fastener diameter D_req (continuous, nan if no
-    diameter works) and the smallest standard size that works ('' if none). Fasteners at the corners."""
-    if n % 4 or n < 4:
-        raise ValueError("n must be a multiple of 4 (fasteners at the corners)")
-    loads = [fs.loads_at_plate(lc, L, include_My, include_Mx) for lc in cases]
-    pitch_f = (PITCH_COMPOSITE if composite else PITCH_METAL)[0]
-
-    def g(D):
-        Q, fits = _grid_Q(n, D, W, H, loads, geo, pitch_f)
-        return sigma_y * np.pi * D ** 2 / 4 - sf * Q, fits
-
-    lo = np.full(W.shape, 0.5e-3)
-    hi = np.full(W.shape, 30e-3)
-    for _ in range(45):                       # strength: smallest D with capacity >= load
-        mid = (lo + hi) / 2
-        ok = g(mid)[0] >= 0
-        hi = np.where(ok, mid, hi)
-        lo = np.where(ok, lo, mid)
-    gD, fits = g(hi)
-    D_req = np.where((gD >= -1e-6) & fits, hi, np.nan)
-
-    size = np.full(W.shape, "", dtype=object)
-    works = {}
-    for s in reversed(SIZES):                 # smallest standard size that is strong enough and fits
-        Ds = fs.FASTENERS[s]["d"] * 1e-3
-        gs, fs_ok = g(np.full(W.shape, Ds))
-        works[s] = (gs >= 0) & fs_ok
-        size = np.where(works[s], s, size)
-    return D_req, size, {s: works[s] for s in SIZES}
-
-
-def plot_map(Wg, Hg, size, best, lug_w, title, path_base):
-    """Binned sequential map: which standard fastener size each plate W x H needs."""
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    from matplotlib.colors import BoundaryNorm, ListedColormap
-
-    INK, INK2, NONE = "#0b0b0b", "#52514e", "#eeede9"
-    ramp = ["#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"]  # blue 100 -> 700
-    present = [s for s in SIZES if (size == s).any()]       # sizes that are the smallest somewhere
-    steps = np.round(np.linspace(1, len(ramp) - 1, len(present))).astype(int) if len(present) > 1 else [3]
-    idx = np.vectorize(lambda s: present.index(s) if s else -1)(size).astype(float)
-    cmap = ListedColormap([NONE] + [ramp[i] for i in steps])
-    norm = BoundaryNorm(np.arange(-1.5, len(present), 1.0), cmap.N)
-    best = {s: b for s, b in best.items() if s in present}
-    plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 9, "axes.edgecolor": INK2,
-                         "xtick.color": INK2, "ytick.color": INK2, "axes.labelcolor": INK})
-    fig, ax = plt.subplots(figsize=(7.2, 5.4), constrained_layout=True)
-    W_mm, H_mm = Wg * 1e3, Hg * 1e3
-    dW, dH = W_mm[0, 1] - W_mm[0, 0], H_mm[1, 0] - H_mm[0, 0]
-    im = ax.imshow(idx, origin="lower", cmap=cmap, norm=norm, aspect="equal", interpolation="nearest",
-                   extent=(W_mm.min() - dW / 2, W_mm.max() + dW / 2, H_mm.min() - dH / 2, H_mm.max() + dH / 2))
-    for s, b in best.items():
-        ax.scatter([b["W"] * 1e3], [b["H"] * 1e3], s=40, color=INK, edgecolor="white", linewidth=1.5, zorder=3)
-        ax.annotate(f"{s}: {b['W'] * 1e3:.0f} x {b['H'] * 1e3:.1f}", (b["W"] * 1e3, b["H"] * 1e3),
-                    textcoords="offset points", xytext=(6, 4), fontsize=7.5, color=INK, zorder=4,
-                    bbox=dict(boxstyle="round,pad=0.15", facecolor="white", edgecolor="none", alpha=0.85))
-    ax.set_xlabel("Plate width W [mm]")
-    ax.set_ylabel("Plate height H [mm]")
-    ax.set_ylim(H_mm.min() - 3, H_mm.max() + dH / 2)
-    fig.suptitle(title, x=0.01, ha="left", color=INK, fontsize=9.5)
-    cb = fig.colorbar(im, ax=ax, ticks=np.arange(-1, len(present)), shrink=0.6, pad=0.02)
-    cb.ax.set_yticklabels(["none fits"] + present)
-    cb.set_label("Smallest standard fastener that works", color=INK)
-    cb.outline.set_edgecolor(INK2)
-    ax.set_title(f"Plates start at the lug width ({lug_w * 1e3:.1f} mm). Dots: smallest plate per size.\n"
-                 "'none fits': the fasteners would hit the lug flanges.", loc="left", fontsize=7.5, color=INK2)
-    for ext in ("png", "pdf"):
-        fig.savefig(f"{path_base}.{ext}", dpi=200, facecolor="white")
-    plt.close(fig)
-    return [f"{path_base}.png", f"{path_base}.pdf"]
-
-
-def all_layouts(composite, spread=False):
-    for nc in N_COLS:
-        for nr in N_ROWS:
-            for pf in (PITCH_COMPOSITE if composite else PITCH_METAL):
-                for ef in EDGE_FACTORS:
-                    if nr == 1 and pf != (PITCH_COMPOSITE if composite else PITCH_METAL)[0] and nc == 1:
-                        continue            # pitch plays no role for a 1 x 1 layout
-                    yield Design(nc, nr, pf, ef, spread=spread)
-
-
-def dedupe(designs):
-    """Drop layouts that end up with the same fasteners at the same places (common with spread=True)."""
-    seen, out = set(), []
-    for d in designs:
-        key = (d.size, round(d.W, 7), round(d.H, 7), tuple(np.round(d.x, 7)), tuple(np.round(d.z, 7)))
-        if key not in seen:
-            seen.add(key)
-            out.append(d)
-    return out
-
-
-def pitch_note(d, composite=False):
-    """Warn when spreading makes the row pitch larger than the reader's guideline range."""
-    hi = 5.0 if composite else 3.0
-    if d.spread and np.isfinite(d.row_pitch) and d.row_pitch > hi + 1e-9:
-        return f"row pitch {d.row_pitch:.1f} D is above the reader's {'4-5' if composite else '2-3'} D range"
+def pitch_note(d):
+    """Note when the rows at the plate edges are further apart than the reader's 2-3 D guideline."""
+    if np.isfinite(d.row_pitch) and d.row_pitch > 3.0 + 1e-9:
+        return f"row pitch {d.row_pitch:.1f} D is above the reader's 2-3 D range (rows placed at the plate edges)"
     return ""
 
 
@@ -718,144 +345,6 @@ def write_outputs(d, sigma_y, sf, mode_text, geo=None):
         lines.append(" & ".join(cells) + r" \\")
     lines += [r"\bottomrule", r"\end{tabular}", r"\end{table}"]
     (OUT / "tab_backplate_coordinates.tex").write_text("\n".join(lines), encoding="utf-8")
-
-
-# ------------------------------------------------------------------ main
-def run_map(n, material, sf, cases, L, geo, composite=False, W_max=160e-3, H_max=160e-3, step=1e-3, **kw):
-    """Grid of plates W x H -> required fastener size; per size the smallest / narrowest / lowest plate.
-    Writes the CSV and the figure to OUT and returns everything the CLI and the GUI need."""
-    sigma_y = MATERIALS[material][0]
-    Ws = np.arange(50e-3, W_max + 1e-9, step)
-    Hs = np.arange(geo[0], H_max + 1e-9, step)
-    Wg, Hg = np.meshgrid(Ws, Hs)
-    D_req, size, works = plate_map(n, sigma_y, sf, cases, L, geo, Wg, Hg, composite, **kw)
-    area = Wg * Hg
-    table, best = [], {}
-    for s in SIZES:
-        m = works[s]                        # plates on which this size is strong enough and fits
-        if not m.any():
-            table.append(dict(size=s, ok=False))
-            continue
-        ia = np.unravel_index(np.argmin(np.where(m, area, np.inf)), area.shape)
-        iw = np.unravel_index(np.argmin(np.where(m, Wg + Hg * 1e-6, np.inf)), area.shape)
-        ih = np.unravel_index(np.argmin(np.where(m, Hg + Wg * 1e-6, np.inf)), area.shape)
-        best[s] = dict(W=Wg[ia], H=Hg[ia])
-        table.append(dict(size=s, ok=True, area=(Wg[ia], Hg[ia]), narrow=(Wg[iw], Hg[iw]), low=(Wg[ih], Hg[ih])))
-
-    OUT.mkdir(exist_ok=True)
-    csv_path = OUT / f"plate_map_{n}fasteners.csv"
-    with open(csv_path, "w", newline="") as f:
-        wr = csv.writer(f)
-        wr.writerow(["W_mm", "H_mm", "D_req_mm", "smallest_size"])
-        for i in np.ndindex(Wg.shape):
-            wr.writerow([f"{Wg[i] * 1e3:.0f}", f"{Hg[i] * 1e3:.1f}",
-                         "" if np.isnan(D_req[i]) else f"{D_req[i] * 1e3:.3f}", size[i]])
-    title = (f"Smallest fastener per plate size: {n} at the corners, {material}, "
-             f"{CRITERION_NAME[CRITERION]}, SF = {sf:g}")
-    files = plot_map(Wg, Hg, size, best, geo[0], title, OUT / f"plate_map_{n}fasteners")
-    return dict(Wg=Wg, Hg=Hg, D_req=D_req, size=size, works=works, table=table, best=best,
-                csv=csv_path, files=files, sigma_y=sigma_y)
-
-
-def map_design(n, size, W, H, sigma_y, sf, cases, L, geo, composite=False, **kw):
-    """Design object for 'n x size at the corners of plate W x H' (to show a map result in detail)."""
-    pitch_f = (PITCH_COMPOSITE if composite else PITCH_METAL)[0]
-    D = fs.FASTENERS[size]["d"] * 1e-3
-    xs, z, fits = _corner_geometry(n, D, W, H, geo, pitch_f)
-    d = Design(n // 4, 2, pitch_f, 1.5, spread=True)
-    d.map_point, d.size, d.D, d.D_req = True, size, D, D
-    d.x, d.z = corner_positions(n, D, xs[0], z, pitch_f)
-    d.W, d.H = W, H
-    d.Q, d.crit = critical_load(d.x, d.z, cases, L, **kw)
-    d.sigma_y_req = sf * d.Q / (np.pi * D ** 2 / 4)
-    return d
-
-
-def main_map(a):
-    """--map N: required fastener size for a grid of plate widths and heights (fasteners at the corners)."""
-    material = a.material or "Ti-6Al-4V"
-    cases = load_cases_from_csv(a.loads) if a.loads else launch_load_cases()
-    L, geo = a.L / 1e3, (a.w / 1e3, a.t1 / 1e3, a.h / 1e3)
-    kw = dict(include_My=not a.no_my, include_Mx=not a.no_mx)
-    n = a.map
-    r = run_map(n, material, a.sf, cases, L, geo, a.composite_spacing, **kw)
-    Wg, Hg = r["Wg"], r["Hg"]
-    print(f"PLATE MAP: {n} fasteners at the plate corners, {material} (sigma_y = {r['sigma_y'] / 1e6:.0f} MPa), "
-          f"{CRITERION_NAME[CRITERION]}, SF = {a.sf}")
-    print(f"  grid: W = {Wg.min() * 1e3:.0f} ... {Wg.max() * 1e3:.0f} mm, H = {Hg.min() * 1e3:.1f} ... "
-          f"{Hg.max() * 1e3:.1f} mm (1 mm steps, {Wg.size} plates)")
-    print("  for every plate: fasteners at x = +-(W/2 - 1.5D), z = +-(H/2 - 1.5D); solve the smallest D with")
-    print(f"  max sqrt(N^2 + {k_shear():.0f} V^2) <= sigma_y pi D^2 / (4 SF), and check that the fasteners clear the lug\n")
-    print(f"  {'size':>5}{'smallest area':>20}{'narrowest (min W)':>22}{'lowest (min H)':>20}")
-    fmt = lambda p: f"{p[0] * 1e3:.0f} x {p[1] * 1e3:.1f}"
-    for t in r["table"]:
-        if not t["ok"]:
-            print(f"  {t['size']:>5}   does not work on any plate in the grid")
-            continue
-        print(f"  {t['size']:>5}{fmt(t['area']):>14} ({t['area'][0] * t['area'][1] * 1e4:4.1f} cm2)"
-              f"{fmt(t['narrow']):>16}{fmt(t['low']):>20}")
-    print("  (plates in mm: W x H)")
-    print(f"\nMap written to {r['csv']}")
-    print("Plot written to " + " and ".join(str(f) for f in r["files"]))
-
-
-def main_curve(a):
-    """--curve N: the curve of all valid (fastener diameter, plate size) combinations."""
-    material = a.material or "Ti-6Al-4V"
-    sigma_y = MATERIALS[material][0]
-    cases = load_cases_from_csv(a.loads) if a.loads else launch_load_cases()
-    L, geo = a.L / 1e3, (a.w / 1e3, a.t1 / 1e3, a.h / 1e3)
-    kw = dict(include_My=not a.no_my, include_Mx=not a.no_mx)
-    n, k = a.curve, k_shear()
-    D_values = np.round(np.arange(3.0, 12.001, 0.05), 2) / 1e3
-    pts, env = curve(n, sigma_y, a.sf, cases, L, geo, D_values, a.composite_spacing, **kw)
-
-    print(f"CURVE: all combinations of fastener diameter D and plate size, {n} fasteners at the corners, "
-          f"{material} (sigma_y = {sigma_y / 1e6:.0f} MPa), {CRITERION_NAME[CRITERION]}, SF = {a.sf}\n")
-    print("  Equation (n fasteners, 2 rows at +-z, c = n/4 columns per side at x_j):")
-    print(f"    [ |Fy|/n + |Mx|/(n z) + |Mz| x_o / (4 sum x_j^2) ]^2")
-    print(f"  + {k:.0f} [ sqrt(Fx^2+Fz^2)/n + |My| sqrt(x_o^2 + z^2) / (4 sum x_j^2 + n z^2) ]^2"
-          f"  =  [ sigma_y pi D^2 / (4 SF) ]^2")
-    print(f"    x_1 = (h + 2 t1)/2 + 1.5 D,  x_j = x_1 + (j-1) {(PITCH_COMPOSITE if a.composite_spacing else PITCH_METAL)[0]:.0f} D")
-    print(f"    plate:  W = 2 (x_o + 1.5 D),   H = max(w, 2 (z + 1.5 D))")
-    print(f"  Envelope loads at the wall (worst of each term over all load cases):")
-    print(f"    |Fy| = {env['Fy']:.1f} N, sqrt(Fx^2+Fz^2) = {env['Fxz']:.1f} N, |Mx| = {env['Mx']:.1f} Nm, "
-          f"|My| = {env['My']:.1f} Nm, |Mz| = {env['Mz']:.1f} Nm")
-    print(f"    (h + 2 t1)/2 = {(geo[2] + 2 * geo[1]) / 2 * 1e3:.2f} mm, w = {geo[0] * 1e3:.1f} mm\n")
-
-    imin = int(np.argmin([p["area"] for p in pts]))
-    print(f"  {'D [mm]':>7}{'z [mm]':>9}{'x_o [mm]':>10}{'W [mm]':>8}{'H [mm]':>8}{'area [cm2]':>12}")
-    for i, p in enumerate(pts):
-        if abs(p["D"] * 2e3 - round(p["D"] * 2e3)) > 1e-6 and i != imin:
-            continue  # print every 0.5 mm (and the minimum)
-        mark = "  <- smallest plate" if i == imin else ""
-        print(f"  {p['D'] * 1e3:7.2f}{p['z'] * 1e3:9.2f}{p['x'] * 1e3:10.2f}{p['W'] * 1e3:8.1f}{p['H'] * 1e3:8.1f}"
-              f"{p['area'] * 1e4:12.1f}{mark}")
-    print("\n  Standard sizes on the curve, compared with the exact per-load-case solve (--plate):")
-    print(f"  {'size':>5}{'z curve':>9}{'z exact':>9}{'plate (exact)':>16}")
-    std = []
-    for s in SIZES:
-        D = fs.FASTENERS[s]["d"] * 1e-3
-        zc = curve(n, sigma_y, a.sf, cases, L, geo, [D], a.composite_spacing, **kw)[0][0]["z"]
-        de = solve_plate(n, s, sigma_y, a.sf, cases, L, geo, a.composite_spacing, x_range=0.0, **kw)
-        ze = f"{de.z_req * 1e3:9.2f}{de.W * 1e3:8.1f} x{de.H * 1e3:6.1f}" if de else "      n/a"
-        print(f"  {s:>5}{zc * 1e3:9.2f}{ze}")
-        if de and D <= D_values.max() + 1e-9:
-            std.append(dict(size=s, D=D, W=de.W, H=de.H))
-    print("  (the curve uses the load envelope, so it is slightly conservative)")
-
-    OUT.mkdir(exist_ok=True)
-    with open(OUT / f"curve_D_plate_{n}fasteners.csv", "w", newline="") as f:
-        wr = csv.writer(f)
-        wr.writerow(["D_mm", "z_mm", "x_outer_mm", "W_mm", "H_mm", "area_cm2"])
-        for p in pts:
-            wr.writerow([f"{p['D'] * 1e3:.2f}", f"{p['z'] * 1e3:.3f}", f"{p['x'] * 1e3:.3f}",
-                         f"{p['W'] * 1e3:.2f}", f"{p['H'] * 1e3:.2f}", f"{p['area'] * 1e4:.3f}"])
-    print(f"\nCurve written to {OUT / f'curve_D_plate_{n}fasteners.csv'}")
-    title = (f"Fastener diameter vs back-up plate size: {n} fasteners at the corners, {material} "
-             f"({sigma_y / 1e6:.0f} MPa), {CRITERION_NAME[CRITERION]}, SF = {a.sf:g}")
-    files = plot_curve(pts, std, geo[0], title, OUT / f"curve_D_plate_{n}fasteners")
-    print("Plot written to " + " and ".join(str(f) for f in files))
 
 
 # ------------------------------------------------------------------ report figures: plate + Mohr's circle
@@ -1131,163 +620,12 @@ def report_figures(d, sigma_y, sf, geo):
             + plot_mohr_figure(d, sigma_y, sf, OUT / f"fig_mohr_{tag}")
             + plot_vonmises_figure(d, sigma_y, sf, OUT / f"fig_vonmises_{tag}"))
 
-
-def plot_curve(pts, std, lug_w, title, path_base):
-    """Two panels (one axis each): (a) plate width and height vs D, (b) plate area vs D.
-    Lines: the closed-form curve (envelope loads). Dots: standard sizes from the exact solve."""
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-
-    INK, INK2, GRID, BLUE, ORANGE = "#0b0b0b", "#52514e", "#e6e5e1", "#2a78d6", "#eb6834"
-    plt.rcParams.update({"font.family": "DejaVu Sans", "font.size": 9, "axes.edgecolor": INK2,
-                         "axes.labelcolor": INK, "xtick.color": INK2, "ytick.color": INK2,
-                         "axes.spines.top": False, "axes.spines.right": False})
-    D = np.array([p["D"] for p in pts]) * 1e3
-    W = np.array([p["W"] for p in pts]) * 1e3
-    H = np.array([p["H"] for p in pts]) * 1e3
-    area = np.array([p["area"] for p in pts]) * 1e4
-    sD = np.array([s["D"] for s in std]) * 1e3
-    sW = np.array([s["W"] for s in std]) * 1e3
-    sH = np.array([s["H"] for s in std]) * 1e3
-    sA = sW * sH / 100
-
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(9.0, 3.6), constrained_layout=True)
-    for ax in (ax1, ax2):
-        ax.grid(True, color=GRID, linewidth=0.8)
-        ax.set_axisbelow(True)
-        ax.set_xlabel("Fastener diameter D [mm]")
-        ax.set_xlim(D.min() - 0.3, D.max() + 0.3)
-
-    # (a) plate dimensions
-    ax1.axhline(lug_w * 1e3, color=INK2, linewidth=1, linestyle=(0, (4, 3)))
-    ax1.text(5.2, lug_w * 1e3 - 3, f"lug width w = {lug_w * 1e3:.1f} mm\n(minimum plate height)", ha="left",
-             va="top", color=INK2, fontsize=8)
-    ax1.plot(D, H, color=BLUE, linewidth=2, label="height H (curve)")
-    ax1.plot(D, W, color=ORANGE, linewidth=2, label="width W (curve)")
-    ax1.scatter(sD, sH, s=36, color=BLUE, edgecolor="white", linewidth=1.5, zorder=3, label="standard size, exact")
-    ax1.scatter(sD, sW, s=36, color=ORANGE, edgecolor="white", linewidth=1.5, zorder=3)
-    ax1.set_ylabel("Plate dimension [mm]")
-    ax1.set_ylim(0, min(H.max(), 160) * 1.05)
-    ax1.set_title("(a) Plate width and height", loc="left", color=INK, fontsize=10)
-    ax1.legend(frameon=False, fontsize=8, loc="upper right", bbox_to_anchor=(1.0, 0.93), labelcolor=INK)
-
-    # (b) plate area with the optimum
-    i = int(np.argmin(area))
-    ax2.plot(D, area, color=BLUE, linewidth=2, label="plate area (curve)")
-    ax2.scatter(sD, sA, s=36, color=BLUE, edgecolor="white", linewidth=1.5, zorder=3, label="standard size, exact")
-    for s, x, y in zip(std, sD, sA):
-        ax2.annotate(s["size"], (x, y), textcoords="offset points", xytext=(0, 7), ha="center",
-                     fontsize=8, color=INK2)
-    ax2.scatter([D[i]], [area[i]], s=110, facecolor="none", edgecolor=INK, linewidth=1.5, zorder=4)
-    nxt = next((s["size"] for s in std if s["D"] * 1e3 >= D[i] - 1e-9), None)
-    ax2.annotate(f"smallest plate: D = {D[i]:.2f} mm\n{W[i]:.1f} x {H[i]:.1f} mm"
-                 + (f", next size {nxt}" if nxt else ""),
-                 (D[i], area[i]), textcoords="offset points", xytext=(20, -50), fontsize=8, color=INK,
-                 arrowprops=dict(arrowstyle="-", color=INK2, linewidth=0.8))
-    ax2.set_ylabel("Plate area W x H [cm²]")
-    ax2.set_ylim(0, area.max() * 1.1)
-    ax2.set_title("(b) Plate area", loc="left", color=INK, fontsize=10)
-    ax2.legend(frameon=False, fontsize=8, loc="upper right", labelcolor=INK)
-
-    fig.suptitle(title, x=0.01, ha="left", color=INK, fontsize=10.5)
-    for ext in ("png", "pdf"):
-        fig.savefig(f"{path_base}.{ext}", dpi=200, facecolor="white")
-    plt.close(fig)
-    return [f"{path_base}.png", f"{path_base}.pdf"]
-
-
-def main_plate(a):
-    """--plate N: material, fastener size and number fixed -> distance from the neutral axis -> plate size."""
-    if not a.size:
-        raise SystemExit("--plate needs a fastener size (--size M5) and a material (--material).")
-    material = a.material or "Ti-6Al-4V"
-    cases = load_cases_from_csv(a.loads) if a.loads else launch_load_cases()
-    L, geo = a.L / 1e3, (a.w / 1e3, a.t1 / 1e3, a.h / 1e3)
-    kw = dict(include_My=not a.no_my, include_Mx=not a.no_mx)
-    sigma_y = MATERIALS[material][0]
-    D = fs.FASTENERS[a.size]["d"] * 1e-3
-    print(f"PLATE SOLVE: {material} (sigma_y = {sigma_y / 1e6:.0f} MPa), {a.plate} x {a.size}, "
-          f"{CRITERION_NAME[CRITERION]}, {len(cases)} load cases, My {'on' if kw['include_My'] else 'off'}, "
-          f"Mx {'on' if kw['include_Mx'] else 'off'}, SF = {a.sf}")
-    print(f"  fastener capacity  C = sigma_y pi D^2/4 / SF = {sigma_y * np.pi * D ** 2 / 4 / a.sf:.0f} N "
-          f"(on sqrt(N^2 + {k_shear():.0f} V^2))")
-    print("  solve z_req (distance of the rows from the neutral axis) for each column position x,")
-    print("  plate W = 2 (x_outer + 1.5 D), H = max(w_lug, 2 (z_req + 1.5 D)); keep the smallest area\n")
-    try:
-        d = solve_plate(a.plate, a.size, sigma_y, a.sf, cases, L, geo, a.composite_spacing, **kw)
-    except ValueError as e:
-        raise SystemExit(str(e))
-    if d is None:
-        raise SystemExit("No plate up to 0.5 m works: use more or larger fasteners, or a stronger material.")
-    m0 = d.at_min_x
-    print(f"  columns closest to the lug: x = +-{m0['x'] * 1e3:.2f} mm -> z_req = {m0['z_req'] * 1e3:.2f} mm "
-          f"-> plate {m0['W'] * 1e3:.1f} x {m0['H'] * 1e3:.1f} mm")
-    print(f"  smallest plate:             x = +-{d.x_in * 1e3:.2f} mm -> z_req = {d.z_req * 1e3:.2f} mm "
-          f"-> plate {d.W * 1e3:.1f} x {d.H * 1e3:.1f} mm")
-    if d.H > 2 * (d.z_req + 1.5 * D) + 1e-9:
-        print(f"  (the plate height is set by the lug width; the rows go to its edge at z = "
-              f"+-{np.max(np.abs(d.z)) * 1e3:.2f} mm, more than needed)")
-    note = pitch_note(d, a.composite_spacing)
-    if note:
-        print(f"  NOTE: {note}")
-    if d.n_cols == 1:
-        h = hand_z(d, cases, L, sigma_y, a.sf, **kw)
-        if h:
-            print(f"\n  Hand check (conservative): V = {h['V']:.0f} N, N_allow = sqrt(C^2 - {k_shear():.0f} V^2) = "
-                  f"{h['N_allow']:.0f} N  ->  z_req = |Mx| / (4 N_allow - |Fy| - |Mz|/x) = {h['z_req'] * 1e3:.2f} mm")
-    print_mohr(d, sigma_y, a.sf)
-    print_coordinates(d)
-    write_outputs(d, sigma_y, a.sf, f"material {material}, {a.plate} x {a.size}, plate solved", geo)
-    print(f"\nTables written to {OUT}")
-
-
-def main_direct(a):
-    """--direct N: material and number of fasteners fixed -> radius and positions in one solve."""
-    if not a.material:
-        raise SystemExit("--direct needs a known material (--material); it solves for the radius.")
-    cases = load_cases_from_csv(a.loads) if a.loads else launch_load_cases()
-    L, geo = a.L / 1e3, (a.w / 1e3, a.t1 / 1e3, a.h / 1e3)
-    kw = dict(include_My=not a.no_my, include_Mx=not a.no_mx)
-    sigma_y = MATERIALS[a.material][0]
-    x_outer = a.x / 1e3 if a.x else None
-    print(f"DIRECT SOLVE: {a.material} (sigma_y = {sigma_y / 1e6:.0f} MPa), {a.direct} fasteners at the corners, "
-          f"{len(cases)} load cases, My {'on' if kw['include_My'] else 'off'}, "
-          f"Mx {'on' if kw['include_Mx'] else 'off'}, SF = {a.sf}")
-    print("  z at the plate edge: z = w/2 - 1.5 D (free, the plate is as tall as the lug)")
-    print("  x " + (f"set by the user: outer column at {a.x:.1f} mm" if x_outer else
-                    "as close to the lug as the clearance allows: x = (h + 2 t1)/2 + 1.5 D (smallest plate)"))
-    print(f"  solve  pi D^2/4 * sigma_y / SF = max sqrt(N^2 + {k_shear():.0f} V^2)  for D\n")
-    try:
-        d = solve_direct(a.direct, sigma_y, a.sf, cases, L, geo, a.composite_spacing, x_outer, **kw)
-    except ValueError as e:
-        raise SystemExit(str(e))
-    if d is None:
-        raise SystemExit("No solution up to M12. Use more fasteners, a stronger material or a larger x.")
-    print(f"  exact solution: D = {d.D_req * 1e3:.3f} mm  (r = {d.D_req * 500:.3f} mm)")
-    print(f"  standard size:  {d.size}  (r = {d.D * 500:.2f} mm, clearance hole r = "
-          f"{fs.FASTENERS[d.size]['hole'] / 2:.2f} mm)")
-    print(f"  positions:      x = +-{np.max(np.abs(d.x)) * 1e3:.2f} mm, z = +-{np.max(np.abs(d.z)) * 1e3:.2f} mm")
-    print(f"  plate W x H:    {d.W * 1e3:.1f} x {d.H * 1e3:.1f} mm")
-    note = pitch_note(d, a.composite_spacing)
-    if note:
-        print(f"  NOTE: {note}")
-    if d.n_cols == 1:  # the closed form is exact only with one column per side
-        h = hand_estimate(d, cases, L, sigma_y, a.sf, **kw)
-        print(f"\n  Hand check (absolute values added, conservative): N = {h['N']:.0f} N, V = {h['V']:.0f} N, "
-              f"Q = {h['Q']:.0f} N  ->  r_req = {h['r_req'] * 1e3:.3f} mm")
-    print_mohr(d, sigma_y, a.sf)
-    print_coordinates(d)
-    write_outputs(d, sigma_y, a.sf, f"material {a.material}, {a.direct} fasteners, direct solve", geo)
-    print(f"\nTables written to {OUT}")
-
-
+# ------------------------------------------------------------------ main
 def main():
-    ap = argparse.ArgumentParser(description="Back-up plate sizing with Mohr's circle + von Mises / Tresca")
-    mode = ap  # --material / --size / --radius: one of them, or --material + --size with --plate
-    mode.add_argument("--material", choices=list(MATERIALS), help="material known -> required radius")
-    mode.add_argument("--size", choices=SIZES, help="fastener size known -> required strength / material")
-    mode.add_argument("--radius", type=float, help="fastener radius in mm known -> required strength / material")
+    ap = argparse.ArgumentParser(description="Back-up plate and fastener sizing: n fasteners at the corners, "
+                                             "Mohr's circle + von Mises")
+    ap.add_argument("--material", choices=list(MATERIALS), default="Ti-6Al-4V", help="fastener material")
+    ap.add_argument("--n", type=int, default=4, help="number of fasteners (multiple of 4), default 4")
     ap.add_argument("--sf", type=float, default=1.0,
                     help="extra safety factor on top of the design loads (default 1.0: f_d is already included)")
     ap.add_argument("--w", type=float, default=LUG_W, help="lug flange width w [mm]")
@@ -1297,106 +635,43 @@ def main():
     ap.add_argument("--loads", help="CSV with design load cases at the pin centre")
     ap.add_argument("--no-my", action="store_true", help="My not carried by the lug / back-up plate")
     ap.add_argument("--no-mx", action="store_true", help="Mx not carried by the lug / back-up plate")
-    ap.add_argument("--composite-spacing", action="store_true", help="4-5 D pitch instead of 2-3 D")
-    ap.add_argument("--spread", action="store_true",
-                    help="spread the rows over the full plate height (pitch rule used as a minimum only)")
-    ap.add_argument("--top", type=int, default=10)
-    ap.add_argument("--direct", type=int, metavar="N",
-                    help="material + N fasteners (multiple of 4) fixed: solve radius and corner positions directly")
-    ap.add_argument("--x", type=float, help="with --direct: outer column position x in mm (default: as close as possible)")
-    ap.add_argument("--map", type=int, metavar="N",
-                    help="material + N fasteners: required fastener size for a grid of plate widths and heights")
-    ap.add_argument("--curve", type=int, metavar="N",
-                    help="material + N fasteners: print the curve of all (diameter, plate size) combinations")
-    ap.add_argument("--plate", type=int, metavar="N",
-                    help="material + fastener size + N fasteners (multiple of 4) fixed: solve the plate size")
     ap.add_argument("--criterion", choices=list(SHEAR_WEIGHT), default="von_mises",
-                    help="yield criterion: von_mises (default) or tresca")
+                    help="yield criterion: von_mises (default) or tresca (for comparison)")
     a = ap.parse_args()
     global CRITERION
     CRITERION = a.criterion
-    if not (a.plate or a.curve or a.map) and a.material and (a.size or a.radius):
-        raise SystemExit("Give --material OR --size/--radius (both together only with --plate N).")
-    if a.map:
-        return main_map(a)
-    if a.curve:
-        return main_curve(a)
-    if a.plate:
-        return main_plate(a)
-    if not (a.material or a.size or a.radius):
-        a.material = "Ti-6Al-4V"
-    if a.plate:
-        return main_plate(a)
-    if a.direct:
-        return main_direct(a)
 
     cases = load_cases_from_csv(a.loads) if a.loads else launch_load_cases()
-    L = a.L / 1e3
-    geo = (a.w / 1e3, a.t1 / 1e3, a.h / 1e3)
+    L, geo = a.L / 1e3, (a.w / 1e3, a.t1 / 1e3, a.h / 1e3)
     kw = dict(include_My=not a.no_my, include_Mx=not a.no_mx)
-    print(f"{len(cases)} load cases, My {'on' if kw['include_My'] else 'off'}, Mx {'on' if kw['include_Mx'] else 'off'}, "
-          f"SF = {a.sf}, pitch rule {'4-5' if a.composite_spacing else '2-3'} D{' (minimum only, rows spread over the plate)' if a.spread else ''}, edge >= 1.5 D\n")
-
-    designs = []
-    if a.material:
-        sigma_y, rho = MATERIALS[a.material]
-        mode_text = f"material {a.material} known"
-        print(f"MODE: material known ({a.material}, sigma_y = {sigma_y / 1e6:.0f} MPa) -> required radius\n")
-        for d in all_layouts(a.composite_spacing, a.spread):
-            res = size_for_material(d, sigma_y, a.sf, cases, L, geo, **kw)
-            if res is not None:
-                designs.append(res)
-        designs.sort(key=lambda d: (round(d.area, 9), d.n, d.D, d.sigma_y_req))
-        designs = dedupe(designs)
-        print(f"{'#':>2}  {'layout':<70}{'r_req [mm]':>11}{'size':>6}{'W x H [mm]':>16}{'MS':>8}")
-        for i, d in enumerate(designs[:a.top], 1):
-            ms = sigma_y / d.sigma_y_req - 1
-            print(f"{i:>2}  {d.label():<70}{d.D_req * 500:11.2f}{d.size:>6}"
-                  f"{d.W * 1e3:9.1f} x{d.H * 1e3:5.1f}{ms:8.3f}")
-    else:
-        sigma_y = None
-        if a.size:
-            sizes = [a.size]
-            mode_text = f"fastener {a.size} chosen"
-        else:  # custom radius: register it as a pseudo standard size
-            D = 2 * a.radius
-            fs.FASTENERS["custom"] = dict(d=D, hole=D, head=2 * D, nut=2 * D, washer=2 * D)
-            sizes = ["custom"]
-            mode_text = f"radius {a.radius:.2f} mm chosen"
-        print(f"MODE: size known ({mode_text}) -> required yield strength and material\n")
-        for d in all_layouts(a.composite_spacing, a.spread):
-            res = evaluate_size(d, sizes[0], a.sf, cases, L, geo, **kw)
-            if res is not None:
-                designs.append(res)
-        designs.sort(key=lambda d: (round(d.area, 9), d.sigma_y_req, d.n))
-        designs = dedupe(designs)
-        print(f"{'#':>2}  {'layout':<70}{'W x H [mm]':>16}{'sigma_y,req':>13}  suitable materials (lightest first)")
-        for i, d in enumerate(designs[:a.top], 1):
-            ok = sorted((m for m, (sy, _) in MATERIALS.items() if sy >= d.sigma_y_req), key=lambda m: MATERIALS[m][1])
-            print(f"{i:>2}  {d.label():<70}{d.W * 1e3:9.1f} x{d.H * 1e3:5.1f}{d.sigma_y_req / 1e6:10.0f} MPa  "
-                  f"{', '.join(ok) if ok else 'none in the list'}")
-
-    if not designs:
-        raise SystemExit("No layout works (needs > M12 or a mechanism). Try --composite-spacing off, or check the loads.")
-
-    best = designs[0] if a.material else next(
-        (d for d in designs if any(sy >= d.sigma_y_req for sy, _ in MATERIALS.values())), designs[0])
-    print(f"\nSelected (smallest plate{'' if a.material else ' that some material in the list can carry'}): "
-          f"{best.label()}")
-    print(f"  fastener {best.size}: r = {best.D * 500:.2f} mm (clearance hole r = "
-          f"{fs.FASTENERS[best.size]['hole'] / 2:.2f} mm)" +
-          (f", continuous r_req = {best.D_req * 500:.2f} mm" if a.material else ""))
-    print(f"  plate W x H = {best.W * 1e3:.1f} x {best.H * 1e3:.1f} mm")
-    note = pitch_note(best, a.composite_spacing)
+    sigma_y = MATERIALS[a.material][0]
+    print(f"DIRECT SOLVE: {a.material} (sigma_y = {sigma_y / 1e6:.0f} MPa), {a.n} fasteners at the corners, "
+          f"{len(cases)} load cases, My {'on' if kw['include_My'] else 'off'}, "
+          f"Mx {'on' if kw['include_Mx'] else 'off'}, SF = {a.sf}")
+    print("  z at the plate edge: z = w/2 - 1.5 D (free, the plate is as tall as the lug)")
+    print("  x as close to the lug as the clearance allows: x = (h + 2 t1)/2 + 1.5 D (smallest plate)")
+    print(f"  solve  pi D^2/4 * sigma_y / SF = max sqrt(N^2 + {k_shear():.0f} V^2)  for D\n")
+    try:
+        d = solve_direct(a.n, sigma_y, a.sf, cases, L, geo, **kw)
+    except ValueError as e:
+        raise SystemExit(str(e))
+    if d is None:
+        raise SystemExit("No solution up to M12. Use more fasteners or a stronger material.")
+    print(f"  exact solution: D = {d.D_req * 1e3:.3f} mm  (r = {d.D_req * 500:.3f} mm)")
+    print(f"  standard size:  {d.size}  (r = {d.D * 500:.2f} mm, clearance hole r = "
+          f"{fs.FASTENERS[d.size]['hole'] / 2:.2f} mm)")
+    print(f"  positions:      x = +-{np.max(np.abs(d.x)) * 1e3:.2f} mm, z = +-{np.max(np.abs(d.z)) * 1e3:.2f} mm")
+    print(f"  plate W x H:    {d.W * 1e3:.1f} x {d.H * 1e3:.1f} mm")
+    note = pitch_note(d)
     if note:
         print(f"  NOTE: {note}")
-    print_mohr(best, sigma_y, a.sf)
-    if not a.material:
-        ok = sorted((m for m, (sy, _) in MATERIALS.items() if sy >= best.sigma_y_req), key=lambda m: MATERIALS[m][1])
-        print(f"  Materials with sigma_y >= {best.sigma_y_req / 1e6:.0f} MPa (lightest first): "
-              f"{', '.join(ok) if ok else 'none in the list'}")
-    print_coordinates(best)
-    write_outputs(best, sigma_y, a.sf, mode_text, geo)
+    if d.n_cols == 1:  # the closed form is exact only with one column per side
+        h = hand_estimate(d, cases, L, sigma_y, a.sf, **kw)
+        print(f"\n  Hand check (absolute values added, conservative): N = {h['N']:.0f} N, V = {h['V']:.0f} N, "
+              f"Q = {h['Q']:.0f} N  ->  r_req = {h['r_req'] * 1e3:.3f} mm")
+    print_mohr(d, sigma_y, a.sf)
+    print_coordinates(d)
+    write_outputs(d, sigma_y, a.sf, f"material {a.material}, {a.n} fasteners, direct solve", geo)
     print(f"\nTables written to {OUT}")
 
 

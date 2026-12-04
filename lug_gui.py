@@ -118,57 +118,32 @@ class LugGUI(tk.Tk):
     def _build_fastener_tab(self, tab):
         ctl = ttk.Frame(tab)
         ctl.pack(fill="x")
-        self.fs_mode = tk.StringVar(value="material")
         self.fs_material = tk.StringVar(value="Ti-6Al-4V")
-        self.fs_size = tk.StringVar(value="M5")
-        self.fs_sf = tk.DoubleVar(value=1.0)
-        self.fs_composite = tk.BooleanVar(value=False)
-        self.fs_mx = tk.BooleanVar(value=True)
-        self.fs_spread = tk.BooleanVar(value=False)
-        ttk.Radiobutton(ctl, text="Material known  ->  required radius", variable=self.fs_mode,
-                        value="material").grid(row=0, column=0, sticky="w")
-        ttk.Combobox(ctl, textvariable=self.fs_material, values=list(bt.MATERIALS), state="readonly",
-                     width=16).grid(row=0, column=1, sticky="w", padx=4)
-        ttk.Radiobutton(ctl, text="Size known  ->  required strength / material", variable=self.fs_mode,
-                        value="size").grid(row=1, column=0, sticky="w")
-        ttk.Combobox(ctl, textvariable=self.fs_size, values=bt.SIZES, state="readonly",
-                     width=6).grid(row=1, column=1, sticky="w", padx=4)
         self.fs_n = tk.StringVar(value="4")
-        self.fs_x = tk.StringVar(value="")
-        ttk.Radiobutton(ctl, text="Direct: material + n at corners  ->  radius, x, z", variable=self.fs_mode,
-                        value="direct").grid(row=2, column=0, sticky="w")
-        ttk.Radiobutton(ctl, text="Plate: material + size + n at corners  ->  plate size", variable=self.fs_mode,
-                        value="plate").grid(row=3, column=0, sticky="w")
-        ttk.Label(ctl, text="uses the material, the size and n chosen above", foreground="#555").grid(
-            row=3, column=1, columnspan=4, sticky="w", padx=4)
-        ttk.Radiobutton(ctl, text="Map: material + n  ->  size for every plate W x H", variable=self.fs_mode,
-                        value="map").grid(row=4, column=0, sticky="w")
-        ttk.Label(ctl, text="grid W = 50-160 mm, H = lug width-160 mm, 1 mm steps; opens the map figure",
-                  foreground="#555").grid(row=4, column=1, columnspan=4, sticky="w", padx=4)
-        nrow = ttk.Frame(ctl)
-        nrow.grid(row=2, column=1, columnspan=4, sticky="w", padx=4)
-        ttk.Label(nrow, text="n").pack(side="left")
-        ttk.Combobox(nrow, textvariable=self.fs_n, values=["4", "8", "12", "16"], state="readonly",
-                     width=4).pack(side="left", padx=(4, 12))
-        ttk.Label(nrow, text="outer x [mm] (empty = closest to lug)").pack(side="left")
-        ttk.Entry(nrow, textvariable=self.fs_x, width=7).pack(side="left", padx=4)
+        self.fs_sf = tk.DoubleVar(value=1.0)
+        self.fs_mx = tk.BooleanVar(value=True)
         self.fs_crit = tk.StringVar(value="von Mises")
         self.fs_crit_used = "von_mises"
-        ttk.Label(nrow, text="Criterion").pack(side="left", padx=(24, 4))
-        ttk.Combobox(nrow, textvariable=self.fs_crit, values=list(self.CRIT_KEYS), state="readonly",
-                     width=10).pack(side="left")
-        ttk.Label(ctl, text="Extra SF").grid(row=0, column=2, sticky="e", padx=(24, 4))
-        ttk.Spinbox(ctl, from_=1.0, to=3.0, increment=0.05, textvariable=self.fs_sf, width=6).grid(row=0, column=3)
-        ttk.Checkbutton(ctl, text="Plate carries Mx", variable=self.fs_mx).grid(row=0, column=4, sticky="w", padx=12)
-        ttk.Checkbutton(ctl, text="Composite (4-5 D)", variable=self.fs_composite).grid(
-            row=1, column=2, columnspan=2, sticky="w", padx=(24, 0))
-        ttk.Checkbutton(ctl, text="Spread rows (pitch = min.)",
-                        variable=self.fs_spread).grid(row=1, column=4, sticky="w", padx=12)
-        ttk.Button(ctl, text="Size back-up plate", command=self.search_fasteners).grid(row=0, column=5, padx=(12, 4))
-        ttk.Button(ctl, text="Export tables", command=self.export_fasteners).grid(row=1, column=5, padx=(12, 4))
+        ttk.Label(ctl, text="Fastener material").grid(row=0, column=0, sticky="w")
+        ttk.Combobox(ctl, textvariable=self.fs_material, values=list(bt.MATERIALS), state="readonly",
+                     width=16).grid(row=0, column=1, sticky="w", padx=4)
+        ttk.Label(ctl, text="Fasteners n").grid(row=0, column=2, sticky="e", padx=(16, 4))
+        ttk.Combobox(ctl, textvariable=self.fs_n, values=["4", "8", "12", "16"], state="readonly",
+                     width=4).grid(row=0, column=3, sticky="w")
+        ttk.Label(ctl, text="Criterion").grid(row=0, column=4, sticky="e", padx=(16, 4))
+        ttk.Combobox(ctl, textvariable=self.fs_crit, values=list(self.CRIT_KEYS), state="readonly",
+                     width=10).grid(row=0, column=5, sticky="w")
+        ttk.Label(ctl, text="Extra SF").grid(row=1, column=0, sticky="w")
+        ttk.Spinbox(ctl, from_=1.0, to=3.0, increment=0.05, textvariable=self.fs_sf, width=6).grid(
+            row=1, column=1, sticky="w", padx=4)
+        ttk.Checkbutton(ctl, text="Plate carries Mx", variable=self.fs_mx).grid(
+            row=1, column=2, columnspan=2, sticky="w", padx=(16, 0))
+        ttk.Button(ctl, text="Size back-up plate", command=self.search_fasteners).grid(row=0, column=6, padx=(16, 4))
+        ttk.Button(ctl, text="Export tables", command=self.export_fasteners).grid(row=1, column=6, padx=(16, 4))
         self.fs_status = ttk.Label(tab, foreground="#555", text=(
-            "Mohr's circle at the worst fastener: sigma_y,req = SF * sqrt(N^2 + k V^2) / (pi r^2), k = 3 von Mises, 4 Tresca. "
-            "Uses the lug geometry on the left and the load cases tab; My follows 'Lug carries My, Mz'."))
+            "n fasteners at the plate corners; solves pi D^2/4 * sigma_y / SF = max sqrt(N^2 + k V^2) for D "
+            "(k = 3 von Mises, 4 Tresca). Uses the lug geometry on the left and the load cases tab; "
+            "My follows 'Lug carries My, Mz'."))
         self.fs_status.pack(anchor="w", pady=(4, 4))
 
         cols = ("rank", "layout", "size", "plate", "res", "ms")
@@ -220,13 +195,9 @@ class LugGUI(tk.Tk):
         self.fs_canvas.bind("<Configure>", lambda e: self._draw_plate())
         self.fs_results, self.fs_cfg, self.fs_view = [], None, None
 
-    def _set_fs_headings(self, mode="material"):
-        heads = (("#", "Option", "Size", "Smallest plate [mm]", "Area [cm2]", "MS  |  narrowest  |  lowest plate [mm]")
-                 if mode == "map" else
-                 ("#", "Layout", "Size", "W x H [mm]", "z_req [mm]", "MS") if mode == "plate" else
-                 ("#", "Layout", "Size", "W x H [mm]", "r_req [mm]", "MS") if mode != "size" else
-                 ("#", "Layout", "Size", "W x H [mm]", "sigma_y,req", "Materials strong enough (lightest first)"))
-        for c, hd in zip(("rank", "layout", "size", "plate", "res", "ms"), heads):
+    def _set_fs_headings(self):
+        for c, hd in zip(("rank", "layout", "size", "plate", "res", "ms"),
+                         ("#", "Layout", "Size", "W x H [mm]", "D_req [mm]", "MS")):
             self.fs_tree.heading(c, text=hd)
 
     def _fs_kwargs(self):
@@ -238,117 +209,33 @@ class LugGUI(tk.Tk):
         except (tk.TclError, ValueError):
             return 1.0
 
-    @staticmethod
-    def _materials_for(sigma_req):
-        return sorted((m for m, (sy, _) in bt.MATERIALS.items() if sy >= sigma_req), key=lambda m: bt.MATERIALS[m][1])
-
     def search_fasteners(self):
         g = self._get()
         if g is None:
             return
         cases, L, geo, kw, sf = self._cases(), g["L"], (g["w"], g["t1"], g["h"]), self._fs_kwargs(), self._fs_sf()
-        mode = self.fs_mode.get()
         bt.CRITERION = self.fs_crit_used = self.CRIT_KEYS[self.fs_crit.get()]
+        sigma_y = bt.MATERIALS[self.fs_material.get()][0]
         self.config(cursor="watch")
         self.update_idletasks()
-        designs = []
         try:
-            if mode == "map":
-                n = int(self.fs_n.get())
-                self.fs_map = bt.run_map(n, self.fs_material.get(), sf, cases, L, geo, self.fs_composite.get(), **kw)
-                sigma_y = self.fs_map["sigma_y"]
-                for t in self.fs_map["table"]:
-                    if t["ok"]:
-                        dd = bt.map_design(n, t["size"], *t["area"], sigma_y, sf, cases, L, geo,
-                                           self.fs_composite.get(), **kw)
-                        dd.map_row = t
-                        designs.append(dd)
-            elif mode == "plate":
-                sigma_y = bt.MATERIALS[self.fs_material.get()][0]
-                d = bt.solve_plate(int(self.fs_n.get()), self.fs_size.get(), sigma_y, sf, cases, L, geo,
-                                   self.fs_composite.get(), **kw)
-                designs = [d] if d is not None else []
-            elif mode == "direct":
-                sigma_y = bt.MATERIALS[self.fs_material.get()][0]
-                try:
-                    x_outer = float(self.fs_x.get()) / 1e3 if self.fs_x.get().strip() else None
-                except ValueError:
-                    x_outer = None
-                d = bt.solve_direct(int(self.fs_n.get()), sigma_y, sf, cases, L, geo, self.fs_composite.get(),
-                                    x_outer, **kw)
-                designs = [d] if d is not None else []
-            elif mode == "material":
-                sigma_y = bt.MATERIALS[self.fs_material.get()][0]
-                for d in bt.all_layouts(self.fs_composite.get(), self.fs_spread.get()):
-                    res = bt.size_for_material(d, sigma_y, sf, cases, L, geo, **kw)
-                    if res is not None:
-                        designs.append(res)
-                designs.sort(key=lambda d: (round(d.area, 9), d.n, d.D, d.sigma_y_req))
-                designs = bt.dedupe(designs)
-            else:
-                sigma_y = None
-                for d in bt.all_layouts(self.fs_composite.get(), self.fs_spread.get()):
-                    res = bt.evaluate_size(d, self.fs_size.get(), sf, cases, L, geo, **kw)
-                    if res is not None:
-                        designs.append(res)
-                designs.sort(key=lambda d: (round(d.area, 9), d.sigma_y_req, d.n))
-                designs = bt.dedupe(designs)
+            d = bt.solve_direct(int(self.fs_n.get()), sigma_y, sf, cases, L, geo, **kw)
         finally:
             self.config(cursor="")
-        self.fs_sigma_y, self.fs_mode_used, self.fs_sf_used = sigma_y, mode, sf
-        self.fs_results = designs[:30]
-        self._set_fs_headings(mode)
+        self.fs_sigma_y, self.fs_sf_used = sigma_y, sf
+        self.fs_results = [d] if d is not None else []
         self.fs_tree.delete(*self.fs_tree.get_children())
-        if not designs:
-            self.fs_status.config(text="No layout works (needs more than M12, or Mx with a single row).", foreground=RED)
+        if d is None:
+            self.fs_status.config(text="No solution up to M12: use more fasteners or a stronger material.",
+                                  foreground=RED)
             return
-        pick = 0
-        for i, d in enumerate(self.fs_results):
-            plate = f"{d.W * 1e3:.1f} x {d.H * 1e3:.1f}"
-            if mode == "map":
-                t = d.map_row
-                fmt = lambda p: f"{p[0] * 1e3:.0f} x {p[1] * 1e3:.1f}"
-                res = f"{d.W * d.H * 1e4:.1f}"
-                last = f"{sigma_y / d.sigma_y_req - 1:+.3f}   |   {fmt(t['narrow'])}   |   {fmt(t['low'])}"
-                if d.W * d.H < self.fs_results[pick].W * self.fs_results[pick].H:
-                    pick = i
-            elif mode != "size":
-                res = f"{d.z_req * 1e3:.2f}" if mode == "plate" else f"{d.D_req * 500:.2f}"
-                last = f"{sigma_y / d.sigma_y_req - 1:+.3f}"
-            else:
-                ok = self._materials_for(d.sigma_y_req)
-                res, last = f"{d.sigma_y_req / 1e6:.0f} MPa", ", ".join(ok) if ok else "none in the list"
-                if ok and not self._materials_for(self.fs_results[pick].sigma_y_req):
-                    pick = i
-            self.fs_tree.insert("", "end", iid=str(i), values=(i + 1, d.label(), d.size, plate, res, last))
+        self.fs_tree.insert("", "end", iid="0", values=(
+            1, d.label(), d.size, f"{d.W * 1e3:.1f} x {d.H * 1e3:.1f}", f"{d.D_req * 1e3:.2f}",
+            f"{sigma_y / d.sigma_y_req - 1:+.3f}"))
         self.fs_status.config(foreground="#555", text=(
-            f"Map: {self.fs_map['Wg'].size} plates tried; one row per size (its smallest plate). "
-            f"Figure and CSV saved in output/." if mode == "map" else
-            "Plate solve: required distance z of the rows from the neutral axis, then plate = 2 (z + 1.5 D)."
-            if mode == "plate" else
-            "Direct solve: one equation, one unknown (D); fasteners at the corners." if mode == "direct" else
-            f"{len(designs)} layouts work; the 30 with the smallest plate are listed. Click one for details."))
-        self.fs_tree.selection_set(str(pick))
-        self.fs_tree.see(str(pick))
-        if mode == "map":
-            self._show_map_window()
-
-    def _show_map_window(self):
-        """Show the saved map figure in its own window (re-used on every run)."""
-        png = self.fs_map["files"][0]
-        if getattr(self, "fs_map_win", None) is not None and self.fs_map_win.winfo_exists():
-            self.fs_map_win.destroy()
-        win = tk.Toplevel(self)
-        win.title(f"Plate map - {png}")
-        img = tk.PhotoImage(file=str(png))
-        factor = max(1, int(np.ceil(max(img.width() / (self.winfo_screenwidth() * 0.6),
-                                        img.height() / (self.winfo_screenheight() * 0.75)))))
-        img = img.subsample(factor)
-        lab = ttk.Label(win, image=img)
-        lab.image = img                       # keep a reference, or Tk drops the image
-        lab.pack()
-        ttk.Label(win, text=f"Saved as {png} (and .pdf, .csv)", foreground="#555").pack(pady=4)
-        self.fs_map_win = win
+            "Direct solve: one equation, one unknown (D); fasteners at the corners. "
+            "The details of the design are shown below."))
+        self.fs_tree.selection_set("0")
 
     def _show_pattern(self, keep_lc=False):
         sel = self.fs_tree.selection()
@@ -375,26 +262,13 @@ class LugGUI(tk.Tk):
 
         sf, sy = self.fs_sf_used, self.fs_sigma_y
         worst = mohr.equivalent * sf
-        if sy:
-            ms = sy / worst - 1
-            self.fs_ms_label.config(text=f"MS = {ms:+.3f}   ({self.fs_material.get()}, sigma_y = {sy / 1e6:.0f} MPa)",
-                                    fg=ms_colour(ms))
-            tail = f"r_req (continuous) = {d.D_req * 500:.2f} mm -> {d.size}"
-            if getattr(d, "map_point", False):
-                tail = f"smallest {d.size} plate in the W x H map (1 mm grid)"
-            if getattr(d, "plate_solved", False):
-                tail = (f"z_req = {d.z_req * 1e3:.2f} mm from the neutral axis at x = +-{d.x_in * 1e3:.2f} mm"
-                        + (" (plate height set by the lug)" if d.H > 2 * (d.z_req + 1.5 * d.D) + 1e-9 else ""))
-                if d.n_cols == 1 and (hz := bt.hand_z(d, cases, g["L"], sy, sf, **self._fs_kwargs())):
-                    tail += f"\nhand check: z_req = {hz['z_req'] * 1e3:.2f} mm"
-            if getattr(d, "direct", False) and d.n_cols == 1:
-                hc = bt.hand_estimate(d, cases, g["L"], sy, sf, **self._fs_kwargs())
-                tail += f"\nhand check: r_req = {hc['r_req'] * 1e3:.2f} mm"
-        else:
-            ok = self._materials_for(worst)
-            self.fs_ms_label.config(text=f"Required sigma_y = {worst / 1e6:.0f} MPa",
-                                    fg=GREEN if ok else RED)
-            tail = "Materials: " + (", ".join(ok) if ok else "none in the list")
+        ms = sy / worst - 1
+        self.fs_ms_label.config(text=f"MS = {ms:+.3f}   ({self.fs_material.get()}, sigma_y = {sy / 1e6:.0f} MPa)",
+                                fg=ms_colour(ms))
+        tail = f"D_req (continuous) = {d.D_req * 1e3:.2f} mm -> {d.size}"
+        if d.n_cols == 1:  # the closed-form hand check is exact only with one column per side
+            hc = bt.hand_estimate(d, cases, g["L"], sy, sf, **self._fs_kwargs())
+            tail += f"\nhand check: D_req = {2 * hc['r_req'] * 1e3:.2f} mm"
         self.fs_info.config(text=(
             f"{d.n} x {d.size}: r = {d.D * 500:.2f} mm, hole r = {fs.FASTENERS[d.size]['hole'] / 2:.2f} mm\n"
             f"plate W x H = {d.W * 1e3:.1f} x {d.H * 1e3:.1f} mm\n"
@@ -406,7 +280,7 @@ class LugGUI(tk.Tk):
             + (f"von Mises = sqrt(s1^2 - s1 s2 + s2^2) = {mohr.von_mises / 1e6:.1f} MPa (x SF {sf:g})\n"
              if bt.CRITERION == "von_mises" else
              f"Tresca = sigma_1 - sigma_2 = {mohr.tresca / 1e6:.1f} MPa (x SF {sf:g})\n") + tail +
-            (f"\nNOTE: {note}" if (note := bt.pitch_note(d, self.fs_composite.get())) else "")))
+            (f"\nNOTE: {note}" if (note := bt.pitch_note(d)) else "")))
         self.fs_ftree.delete(*self.fs_ftree.get_children())
         for k in range(d.n):
             self.fs_ftree.insert("", "end", values=(k + 1, f"{r['x'][k] * 1e3:.2f}", f"{r['z'][k] * 1e3:.2f}",
@@ -595,16 +469,9 @@ class LugGUI(tk.Tk):
 
     def export_fasteners(self):
         if self.fs_cfg is None:
-            messagebox.showinfo("Export", "Size the back-up plate and select a layout first.")
+            messagebox.showinfo("Export", "Size the back-up plate first.")
             return
-        mode_text = (f"material {self.fs_material.get()}, {self.fs_cfg.n} x {self.fs_cfg.size}, smallest plate from map"
-                     if self.fs_mode_used == "map" else
-                     f"material {self.fs_material.get()}, {self.fs_cfg.n} x {self.fs_cfg.size}, plate solved"
-                     if self.fs_mode_used == "plate" else
-                     f"material {self.fs_material.get()}, {self.fs_cfg.n} fasteners, direct solve"
-                     if self.fs_mode_used == "direct" else
-                     f"material {self.fs_material.get()} known" if self.fs_mode_used == "material"
-                     else f"fastener {self.fs_cfg.size} chosen")
+        mode_text = f"material {self.fs_material.get()}, {self.fs_cfg.n} fasteners, direct solve"
         g = self._get()
         bt.write_outputs(self.fs_cfg, self.fs_sigma_y, self.fs_sf_used, mode_text, (g["w"], g["t1"], g["h"]))
         tag = f"{self.fs_cfg.n}x{self.fs_cfg.size}"
