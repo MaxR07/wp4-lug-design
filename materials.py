@@ -1,8 +1,6 @@
 """Material data used in the lug design (SI units: Pa, kg/m^3).
 
-Values are MMPDS-type design values for room temperature. The report currently quotes two
-different yield strengths for Ti-6Al-4V (828 and 880 MPa); pick one source and cite it,
-then update the numbers here so the code and the report agree.
+Values are MMPDS-type design values for room temperature.
 """
 from dataclasses import dataclass
 

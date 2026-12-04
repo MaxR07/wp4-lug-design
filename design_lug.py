@@ -3,7 +3,7 @@
 Run:  python design_lug.py
 Writes LaTeX tables and a CSV to ./output/ and prints a summary.
 
-Choices made here (each one needs an assumption ID in the report):
+Choices made here (see the assumptions in the report):
 - Single lug with two flanges (clevis); each flange takes half of Fy and Fz.
 - My and Mz are reacted as a force couple between the two flanges (F1 = M / d, d = h + t1).
   Mx is assumed to be carried, as the reader instructs.

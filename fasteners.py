@@ -1,4 +1,4 @@
-"""Fastener pattern analysis for the lug back-up plate (WP4 tasks 4.4 - 4.9).
+"""Fastener data and fastener forces for the lug back-up plate (WP4 reader 4.5 - 4.8).
 
 Coordinates: the back-up plate and the vehicle wall lie in the x-z plane, y is normal to the
 wall and points away from it (along the lug). The lug centre (where the loads enter the plate)
@@ -7,12 +7,8 @@ is at x = z = 0.
 Steps (reader numbering):
   4.5  fastener c.g.:                x_cg = sum(A x)/sum(A),  z_cg = sum(A z)/sum(A)
   4.6  in-plane forces per fastener:  F/n  +  M_cgy * A * r / sum(A r^2)   (perpendicular to r)
-  4.7  bearing:                       sigma_br = P_i / (D2 t)    for back-up plate (t2) and wall (t3)
   4.8  out-of-plane force:            Fy/n  +  bending from Mx and Mz about the fastener c.g.
-  4.9  pull-through:                  tau = T_i / (pi D_fo t)  vs. shear allowable
 """
-from dataclasses import dataclass
-
 import numpy as np
 
 # ------------------------------------------------------------------ standard metric fasteners
@@ -28,39 +24,6 @@ FASTENERS = {
     "M10": dict(d=10.0, hole=11.0, head=16.0, nut=16.0, washer=20.0),
     "M12": dict(d=12.0, hole=13.5, head=18.0, nut=18.0, washer=24.0),
 }
-
-
-@dataclass(frozen=True)
-class PlateMaterial:
-    """Allowables for the attached parts (SI units)."""
-    name: str
-    rho: float        # density [kg/m^3]
-    F_br: float       # bearing allowable [Pa]
-    F_s: float        # shear allowable for pull-through [Pa]
-    composite: bool   # selects the fastener spacing rule (reader 4.4)
-    t_min: float      # smallest thickness allowed [m]
-    t_step: float     # thickness increment [m] (ply thickness for a laminate)
-
-
-# Back-up plate = lug base, same material as the lug.
-#   F_br: MMPDS-type bearing yield of annealed Ti-6Al-4V at e/D = 1.5 (lowest e/D used); VERIFY SOURCE.
-#   F_s : shear yield from von Mises, F_ty / sqrt(3) (reader eq. 4.8), F_ty = 827 MPa.
-TI6AL4V_PLATE = PlateMaterial("Ti-6Al-4V", rho=4430, F_br=1234e6, F_s=827e6 / 3 ** 0.5,
-                              composite=False, t_min=1.0e-3, t_step=0.1e-3)
-AL7075_PLATE = PlateMaterial("7075-T6", rho=2810, F_br=724e6, F_s=469e6 / 3 ** 0.5,
-                             composite=False, t_min=1.0e-3, t_step=0.1e-3)
-
-# Vehicle wall = CFRP T800S 40/50/10 shell from WP2, 2.5 mm (20 plies of 0.125 mm).
-#   F_br and F_s are PLACEHOLDERS (typical quasi-isotropic carbon/epoxy values, reduced). A composite
-#   has no yield point and von Mises does not apply, so these need a proper source before use.
-CFRP_WALL = PlateMaterial("CFRP T800S (40/50/10)", rho=1600, F_br=600e6, F_s=90e6,
-                          composite=True, t_min=2.5e-3, t_step=0.125e-3)
-T_SHELL = 2.5e-3  # nominal shell thickness from WP2; extra wall thickness above this is a local pad-up
-
-RHO_FASTENER = 7900.0  # steel / A286 placeholder, must differ from the plate material (reader 4.10)
-# Fastener shank shear (not asked by the reader, but the in-plane loads go through the shank).
-# Placeholder: A286 bolt, F_ty ~ 827 MPa -> shear yield F_ty / sqrt(3). Update once 4.10 picks the fastener.
-F_SY_FASTENER = 827e6 / 3 ** 0.5
 
 
 # ------------------------------------------------------------------ loads at the plate
@@ -130,35 +93,3 @@ def fastener_forces(x, z, D2, F, M, x_app=0.0, z_app=0.0):
     return dict(x=x, z=z, dx=dx, dz=dz, r=r, x_cg=x_cg, z_cg=z_cg, M_cgy=M_cgy,
                 F_x_direct=F_x_direct, F_z_direct=F_z_direct, F_x_M=F_x_M, F_z_M=F_z_M,
                 P=P, T_Fy=T_Fy, T_Mx=T_Mx, T_Mz=T_Mz, T=T)
-
-
-# ------------------------------------------------------------------ 4.7 and 4.9
-def bearing_stress(P, D2, t):
-    return P / (D2 * t)
-
-
-def pull_through_stress(T, D_fo, t):
-    """Shear on the cylinder of diameter D_fo through the part (reader 4.9, Fig. 4.7).
-    Only tension pulls the head/nut through, so compressive loads give zero."""
-    return np.maximum(T, 0.0) / (np.pi * D_fo * t)
-
-
-def required_thickness(P_max, T_max, D2, D_fo, mat):
-    """Smallest thickness (rounded up to mat.t_step, at least mat.t_min) passing bearing and pull-through."""
-    t_br = P_max / (D2 * mat.F_br)
-    t_pt = max(T_max, 0.0) / (np.pi * D_fo * mat.F_s)
-    t_req = max(t_br, t_pt)
-    t = max(mat.t_min, np.ceil(t_req / mat.t_step - 1e-9) * mat.t_step)
-    return t, t_req
-
-
-def fastener_shear_ms(P_max, D2, F_sy=F_SY_FASTENER):
-    """Single shear plane at the plate/wall interface: tau = P / (pi D2^2 / 4)."""
-    return float(F_sy / (P_max / (np.pi * D2 ** 2 / 4)) - 1)
-
-
-def margins(P_max, T_max, D2, D_fo, t, mat):
-    with np.errstate(divide="ignore"):
-        ms_br = mat.F_br / bearing_stress(P_max, D2, t) - 1
-        ms_pt = mat.F_s / pull_through_stress(T_max, D_fo, t) - 1
-    return float(ms_br), float(ms_pt)

@@ -1,4 +1,4 @@
-"""Back-up plate sizing with Mohr's circle + von Mises (WP4, 4.4 - 4.8 alternative method).
+"""Back-up plate sizing with Mohr's circle + von Mises (WP4 reader 4.4 - 4.8).
 
 Idea
 ----
@@ -52,7 +52,7 @@ OUT = Path(__file__).parent / "output"
 LUG_W, LUG_T1, LUG_H, LUG_L = 47.5, 6.5, 30.0, 82.0
 
 # Candidate materials: tensile yield strength [Pa] and density [kg/m^3].
-# Typical room-temperature values; replace with sourced values (MMPDS / ISO 898-1 / datasheets) for the report.
+# Typical room-temperature tensile yield strengths.
 MATERIALS = {
     "Al 2024-T3":       (324e6, 2780),
     "Al 7075-T6":       (469e6, 2810),

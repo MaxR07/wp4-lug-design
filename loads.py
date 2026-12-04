@@ -31,7 +31,7 @@ class LoadCase:
 
 
 def launch_load_cases(mass=M_ATTACHED, r_g=R_G_STOWED, f_d=F_D, n_x=N_X, n_y=N_Y, n_z=N_Z):
-    """All signed combinations of the load factors (8 for the report's eq. launch_load_cases)."""
+    """All signed combinations of the load factors (8 for the report)."""
     cases = []
     for k, (nz, nx, ny) in enumerate(product(n_z, n_x, n_y), start=1):
         F = f_d * mass * G0 * np.array([nx, ny, nz])
