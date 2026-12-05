@@ -44,6 +44,7 @@ pip install -r requirements.txt
 | `python backplate_sizing.py` | Size the back-up plate: Ti-15-3 fasteners, 4 fasteners (the report design) |
 | `python backplate_sizing.py --criterion tresca` | The same design, checked with Tresca for comparison |
 | `python mass_check.py` | Total mass of plate and fasteners for M5, M6 and M8 (checks that the smallest plate is the lightest) |
+| `python bearing_pullthrough.py` | Bearing stress against plate thickness (plot) and the pull-through check of the back-up plate |
 | `python lug_gui.py` | Graphical interface for both parts |
 
 `backplate_sizing.py` also accepts `--material`, `--n` (number of fasteners, a multiple of 4), `--sf`, the lug geometry (`--w --t1 --h --L`) and `--loads file.csv`. Run it with `--help` for the full list.
@@ -202,6 +203,7 @@ All files in `output/` are written by the scripts. Figures are saved as vector P
 ├── fasteners.py          # standard fastener sizes, loads at the wall, force on each fastener
 ├── backplate_sizing.py   # back-up plate sizing: Mohr's circle, von Mises, direct solve, tables and figures
 ├── mass_check.py         # total mass of plate and fasteners per size (verifies the minimum-area choice)
+├── bearing_pullthrough.py # bearing thickness plot and pull-through check (written by a group member, inputs set in the file)
 ├── lug_gui.py            # graphical interface for both parts
 ├── requirements.txt
 └── output/               # tables, CSV files and figures used in the report
