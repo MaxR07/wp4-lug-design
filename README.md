@@ -43,6 +43,7 @@ pip install -r requirements.txt
 | `python design_lug.py` | Search for the lightest lug and write the LaTeX tables |
 | `python backplate_sizing.py` | Size the back-up plate: Ti-15-3 fasteners, 4 fasteners (the report design) |
 | `python backplate_sizing.py --criterion tresca` | The same design, checked with Tresca for comparison |
+| `python mass_check.py` | Total mass of plate and fasteners for M5, M6 and M8 (checks that the smallest plate is the lightest) |
 | `python lug_gui.py` | Graphical interface for both parts |
 
 `backplate_sizing.py` also accepts `--material`, `--n` (number of fasteners, a multiple of 4), `--sf`, the lug geometry (`--w --t1 --h --L`) and `--loads file.csv`. Run it with `--help` for the full list.
@@ -157,6 +158,16 @@ Because the positions change with D2, this single equation is solved by **bisect
 
 **6. Hand check.** With all terms added as absolute values, N = (|Fy| + |Mx|/z + |Mz|/x)/4 and V = (√(Fx² + Fz²) + |My|/√(x² + z²))/4. This gives a slightly conservative D2 = 4.51 mm, against 4.36 mm exact.
 
+**7. Mass check** (`mass_check.py`). The solve gives the smallest plate area, assuming that this is also the lightest. A larger D2, however, makes the plate thinner (bearing, t2 = max P_i / (D2 σ_br)) and the fasteners heavier. The script computes the plate mass (thickness from bearing or pull-through, whichever is larger) and the mass of the bolts (ISO 4762) and nuts (DIN 934) for the chosen size and the next two sizes:
+
+| Size | t2 [mm] | Plate [g] | Fasteners [g] | Total [g] |
+|---|---:|---:|---:|---:|
+| **M5** | 1.39 | 20.8 | 13.4 | **34.3** |
+| M6 | 1.14 | 18.3 | 23.4 | 41.7 |
+| M8 | 0.87 | 15.7 | 51.3 | 67.0 |
+
+(Bearing allowable 752 MPa, Ti-15-3 bolts, steel nuts.) The plate gets lighter with D2, but the fasteners gain more, so M5 is the lightest. Use `--bearing`, `--material`, `--sigma-y`, `--rho` and `--nut-rho` for other materials.
+
 > **Row pitch.** The program notes that the row pitch (6.5 D2) is above the reader's 2 – 3 D2 guideline. This is deliberate: the rows are placed at the plate edges to give Mx the longest lever arm, without making the plate larger. The report discusses this choice.
 
 In the interface, the **Back-up plate sizing** tab runs the same solve. Click *Size back-up plate* to see the Mohr's circle, the von Mises envelope, the forces on every fastener and a to-scale drawing of the plate.
@@ -173,6 +184,7 @@ All files in `output/` are written by the scripts. Figures are saved as vector P
 | `tab_lug_design.tex`, `tab_lug_materials.tex` | Lug design and its margins of safety |
 | `tab_backplate_sizing.tex` | Back-up plate design and the critical fastener |
 | `tab_backplate_coordinates.tex`, `backplate_coordinates.csv` | Fastener positions and forces in LC1 |
+| `tab_mass_check.tex` | Plate and fastener mass per fastener size |
 | `fig_backplate_4xM5` | The back-up plate to scale, with the fastener forces |
 | `fig_mohr_4xM5` | Mohr's circle of the critical fastener |
 | `fig_vonmises_4xM5` | von Mises and Tresca yield envelopes with the design point |
@@ -189,6 +201,7 @@ All files in `output/` are written by the scripts. Figures are saved as vector P
 ├── design_lug.py         # lug grid search and LaTeX export
 ├── fasteners.py          # standard fastener sizes, loads at the wall, force on each fastener
 ├── backplate_sizing.py   # back-up plate sizing: Mohr's circle, von Mises, direct solve, tables and figures
+├── mass_check.py         # total mass of plate and fasteners per size (verifies the minimum-area choice)
 ├── lug_gui.py            # graphical interface for both parts
 ├── requirements.txt
 └── output/               # tables, CSV files and figures used in the report
