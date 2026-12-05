@@ -7,7 +7,10 @@ chosen standard size and the next larger sizes.
 
 Method (per standard size D2, positions from corner_layout in backplate_sizing.py):
     bearing (reader 4.7):      t_br = max P_i / (D2 sigma_br,allow)      P_i: in-plane force on fastener i
-    pull-through (reader 4.9): t_pt = max N_i / (pi d_k tau_allow)        d_k: head diameter
+    pull-through (reader 4.9): t_pt = max |N_i| / (pi D_fi tau_y)        D_fi: inner edge of the head
+                               shear on a cylinder at the inboard edge of the head (reader fig. 4.7), taken
+                               as the clearance hole D_h. tau_y = F_ty / sqrt(3) (reader eq. 4.8). |N_i|
+                               includes compression, as loads towards the wall count as pull-out (A-20).
     plate thickness:           t2 = max(t_br, t_pt)
     plate mass:                m_plate = rho_plate (W H - 4 pi D_h^2 / 4) t2
     fastener mass (bolt + nut, 4 of each):
@@ -18,7 +21,7 @@ clearance hole D_h from ISO 273, coarse pitch P from ISO 261. Washers are ignore
 
 Run:
     python mass_check.py                                   # Ti-15-3 bolts, steel nuts, as in the report
-    python mass_check.py --bearing 579                     # other bearing allowable of the plate [MPa]
+    python mass_check.py --bearing 579 --fty 386           # other plate material: F_bry and F_ty [MPa]
     python mass_check.py --material "Al 7075-T6" --nut-rho 2810
     python mass_check.py --sigma-y 385 --rho 2810 --nut-rho 2810   # any other bolt material
 """
@@ -38,8 +41,9 @@ NUT_DIN934 = {"M3": (5.5, 2.4), "M4": (7.0, 3.2), "M5": (8.0, 4.0), "M6": (10.0,
 RHO_PLATE = 4430        # Ti-6Al-4V back-up plate [kg/m^3]
 RHO_NUT = 7850          # steel nut (DIN 934, class 10.9) [kg/m^3]
 T_WALL = 2.5e-3         # spacecraft wall thickness [m]
-SIGMA_BR = 752e6        # bearing allowable of the plate [Pa]
-TAU_PT = 0.577 * 827e6  # shear allowable of the plate for pull-through (von Mises, Ti-6Al-4V) [Pa]
+SIGMA_BR = 1179e6       # bearing yield allowable of the plate, F_bry at e/D = 1.5 (Ti-6Al-4V, A-basis) [Pa]
+F_TY_PLATE = 869.5e6    # tensile yield of the plate (Ti-6Al-4V, A-basis), as in the pull-through section [Pa]
+TAU_PT = F_TY_PLATE / np.sqrt(3)   # shear yield of the plate for pull-through (reader eq. 4.8) [Pa]
 
 
 def mass_of_size(size, cases, sigma_y, rho_b, rho_n=RHO_NUT, rho_p=RHO_PLATE, sigma_br=SIGMA_BR,
@@ -57,14 +61,14 @@ def mass_of_size(size, cases, sigma_y, rho_b, rho_n=RHO_NUT, rho_p=RHO_PLATE, si
         F, M = fs.loads_at_plate(lc, L, **kw)
         r = fs.fastener_forces(x, z, D, F, M)
         V_max = max(V_max, float(r["P"].max()))
-        N_max = max(N_max, float(r["T"].max()))
+        N_max = max(N_max, float(np.abs(r["T"]).max()))   # tension and compression (A-20)
     Q, _ = bp.critical_load(x, z, cases, L, **kw)
     ms = sigma_y * np.pi * D ** 2 / 4 / Q - 1
 
     d_k, D_h = f["head"] * 1e-3, f["hole"] * 1e-3
     s, m_nut_h = (v * 1e-3 for v in NUT_DIN934[size])
     t_br = V_max / (D * sigma_br)
-    t_pt = N_max / (np.pi * d_k * tau_pt)
+    t_pt = N_max / (np.pi * D_h * tau_pt)          # shear cylinder at the inner edge of the head
     t2 = max(t_br, t_pt)
     m_plate = rho_p * (W * H - n * np.pi / 4 * D_h ** 2) * t2
 
@@ -84,7 +88,8 @@ def main():
     ap.add_argument("--nut-rho", type=float, default=RHO_NUT, help="nut density [kg/m^3], default steel")
     ap.add_argument("--plate-rho", type=float, default=RHO_PLATE, help="plate density [kg/m^3]")
     ap.add_argument("--bearing", type=float, default=SIGMA_BR / 1e6, help="bearing allowable of the plate [MPa]")
-    ap.add_argument("--tau-pt", type=float, default=TAU_PT / 1e6, help="pull-through shear allowable [MPa]")
+    ap.add_argument("--fty", type=float, default=F_TY_PLATE / 1e6,
+                    help="tensile yield of the plate [MPa]; pull-through uses tau_y = F_ty / sqrt(3)")
     ap.add_argument("--extra", type=int, default=2, help="number of larger sizes to compare (default 2)")
     a = ap.parse_args()
 
@@ -101,10 +106,10 @@ def main():
     i0 = sizes.index(d.size)
     sizes = sizes[i0:i0 + 1 + a.extra]
 
-    rows = [mass_of_size(s, cases, sigma_y, rho_b, a.nut_rho, a.plate_rho, a.bearing * 1e6, a.tau_pt * 1e6)
+    rows = [mass_of_size(s, cases, sigma_y, rho_b, a.nut_rho, a.plate_rho, a.bearing * 1e6, a.fty * 1e6 / np.sqrt(3))
             for s in sizes]
     print(f"Bolt: sigma_y = {sigma_y / 1e6:.0f} MPa, rho = {rho_b:.0f} kg/m^3; nut rho = {a.nut_rho:.0f}; "
-          f"plate rho = {a.plate_rho:.0f}; sigma_br,allow = {a.bearing:.0f} MPa; tau_pt = {a.tau_pt:.0f} MPa\n")
+          f"plate rho = {a.plate_rho:.0f}; sigma_br,allow = {a.bearing:.0f} MPa; tau_y = {a.fty / np.sqrt(3):.0f} MPa\n")
     print(f"{'size':<5}{'W x H [mm]':>13}{'V_max':>8}{'N_max':>8}{'t_br':>6}{'t_pt':>6}{'t2':>6}"
           f"{'l':>6}{'plate[g]':>10}{'fast.[g]':>10}{'total[g]':>10}{'MS':>8}")
     for r in rows:

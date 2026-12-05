@@ -159,15 +159,15 @@ Because the positions change with D2, this single equation is solved by **bisect
 
 **6. Hand check.** With all terms added as absolute values, N = (|Fy| + |Mx|/z + |Mz|/x)/4 and V = (√(Fx² + Fz²) + |My|/√(x² + z²))/4. This gives a slightly conservative D2 = 4.51 mm, against 4.36 mm exact.
 
-**7. Mass check** (`mass_check.py`). The solve gives the smallest plate area, assuming that this is also the lightest. A larger D2, however, makes the plate thinner (bearing, t2 = max P_i / (D2 σ_br)) and the fasteners heavier. The script computes the plate mass (thickness from bearing or pull-through, whichever is larger) and the mass of the bolts (ISO 4762) and nuts (DIN 934 table for width across flats and height) for the chosen size and the next two sizes:
+**7. Mass check** (`mass_check.py`). The solve gives the smallest plate area, assuming that this is also the lightest. A larger D2, however, makes the plate thinner and the fasteners heavier. The plate thickness is the larger of bearing, t2 = max P_i / (D2 F_bry) (reader 4.7), and pull-through, t2 = max |N_i| / (π D_fi τ_y) (reader 4.9: shear at the inner edge of the head, D_fi = clearance hole, τ_y = F_ty/√3, compression included per A-20). The script computes the plate mass and the mass of the bolts (ISO 4762) and nuts (DIN 934 table for width across flats and height) for the chosen size and the next two sizes:
 
 | Size | t2 [mm] | Plate [g] | Fasteners [g] | Total [g] |
 |---|---:|---:|---:|---:|
-| **M5** | 1.39 | 20.8 | 13.4 | **34.3** |
-| M6 | 1.14 | 18.3 | 23.9 | 42.2 |
-| M8 | 0.87 | 15.7 | 51.7 | 67.4 |
+| **M5** | 1.48 | 22.1 | 13.5 | **35.6** |
+| M6 | 1.35 | 21.6 | 24.0 | 45.6 |
+| M8 | 1.23 | 22.1 | 52.0 | 74.1 |
 
-(Bearing allowable 752 MPa, Ti-15-3 bolts, steel nuts.) The plate gets lighter with D2, but the fasteners gain more, so M5 is the lightest. Use `--bearing`, `--material`, `--sigma-y`, `--rho` and `--nut-rho` for other materials.
+(Ti-6Al-4V plate with F_bry = 1179 MPa and F_ty = 869.5 MPa, Ti-15-3 bolts, steel nuts.) Pull-through governs for every size. The plate mass stays nearly constant, as the thinner plate is offset by its larger area, while the fasteners get heavier, so M5 is the lightest. Use `--bearing`, `--fty`, `--material`, `--sigma-y`, `--rho` and `--nut-rho` for other materials.
 
 > **Row pitch.** The program notes that the row pitch (6.5 D2) is above the reader's 2 – 3 D2 guideline. This is deliberate: the rows are placed at the plate edges to give Mx the longest lever arm, without making the plate larger. The report discusses this choice.
 
