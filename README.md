@@ -158,13 +158,13 @@ Because the positions change with D2, this single equation is solved by **bisect
 
 **6. Hand check.** With all terms added as absolute values, N = (|Fy| + |Mx|/z + |Mz|/x)/4 and V = (√(Fx² + Fz²) + |My|/√(x² + z²))/4. This gives a slightly conservative D2 = 4.51 mm, against 4.36 mm exact.
 
-**7. Mass check** (`mass_check.py`). The solve gives the smallest plate area, assuming that this is also the lightest. A larger D2, however, makes the plate thinner (bearing, t2 = max P_i / (D2 σ_br)) and the fasteners heavier. The script computes the plate mass (thickness from bearing or pull-through, whichever is larger) and the mass of the bolts (ISO 4762) and nuts (DIN 934) for the chosen size and the next two sizes:
+**7. Mass check** (`mass_check.py`). The solve gives the smallest plate area, assuming that this is also the lightest. A larger D2, however, makes the plate thinner (bearing, t2 = max P_i / (D2 σ_br)) and the fasteners heavier. The script computes the plate mass (thickness from bearing or pull-through, whichever is larger) and the mass of the bolts (ISO 4762) and nuts (DIN 934 table for width across flats and height) for the chosen size and the next two sizes:
 
 | Size | t2 [mm] | Plate [g] | Fasteners [g] | Total [g] |
 |---|---:|---:|---:|---:|
 | **M5** | 1.39 | 20.8 | 13.4 | **34.3** |
-| M6 | 1.14 | 18.3 | 23.4 | 41.7 |
-| M8 | 0.87 | 15.7 | 51.3 | 67.0 |
+| M6 | 1.14 | 18.3 | 23.9 | 42.2 |
+| M8 | 0.87 | 15.7 | 51.7 | 67.4 |
 
 (Bearing allowable 752 MPa, Ti-15-3 bolts, steel nuts.) The plate gets lighter with D2, but the fasteners gain more, so M5 is the lightest. Use `--bearing`, `--material`, `--sigma-y`, `--rho` and `--nut-rho` for other materials.
 

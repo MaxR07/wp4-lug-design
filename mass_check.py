@@ -13,7 +13,7 @@ Method (per standard size D2, positions from corner_layout in backplate_sizing.p
     fastener mass (bolt + nut, 4 of each):
         m_f = 4 [rho_b (pi/4 D2^2 l + pi/4 d_k^2 k) + rho_n (sqrt(3)/2 s^2 - pi/4 D2^2) m]
         with bolt length l = t2 + t_wall + m + 2 P   (grip + nut + two threads protruding)
-Head (d_k, k = D2) from ISO 4762, nut (width across flats s, height m = 0.8 D2) from DIN 934,
+Head (d_k, k = D2) from ISO 4762, nut (width across flats s, height m) from the DIN 934 table,
 clearance hole D_h from ISO 273, coarse pitch P from ISO 261. Washers are ignored.
 
 Run:
@@ -31,6 +31,9 @@ import fasteners as fs
 from loads import launch_load_cases
 
 PITCH_ISO261 = {"M3": 0.5, "M4": 0.7, "M5": 0.8, "M6": 1.0, "M8": 1.25, "M10": 1.5, "M12": 1.75}
+# DIN 934 hexagon nuts: width across flats s and height m [mm]
+NUT_DIN934 = {"M3": (5.5, 2.4), "M4": (7.0, 3.2), "M5": (8.0, 4.0), "M6": (10.0, 5.0), "M8": (13.0, 6.5),
+              "M10": (17.0, 8.0), "M12": (19.0, 10.0)}
 
 RHO_PLATE = 4430        # Ti-6Al-4V back-up plate [kg/m^3]
 RHO_NUT = 7850          # steel nut (DIN 934, class 10.9) [kg/m^3]
@@ -58,13 +61,13 @@ def mass_of_size(size, cases, sigma_y, rho_b, rho_n=RHO_NUT, rho_p=RHO_PLATE, si
     Q, _ = bp.critical_load(x, z, cases, L, **kw)
     ms = sigma_y * np.pi * D ** 2 / 4 / Q - 1
 
-    d_k, s, D_h = f["head"] * 1e-3, f["nut"] * 1e-3, f["hole"] * 1e-3
+    d_k, D_h = f["head"] * 1e-3, f["hole"] * 1e-3
+    s, m_nut_h = (v * 1e-3 for v in NUT_DIN934[size])
     t_br = V_max / (D * sigma_br)
     t_pt = N_max / (np.pi * d_k * tau_pt)
     t2 = max(t_br, t_pt)
     m_plate = rho_p * (W * H - n * np.pi / 4 * D_h ** 2) * t2
 
-    m_nut_h = 0.8 * D
     length = t2 + t_wall + m_nut_h + 2 * PITCH_ISO261[size] * 1e-3
     v_bolt = np.pi / 4 * D ** 2 * length + np.pi / 4 * d_k ** 2 * D
     v_nut = (np.sqrt(3) / 2 * s ** 2 - np.pi / 4 * D ** 2) * m_nut_h
