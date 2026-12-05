@@ -1,42 +1,85 @@
+"""Bearing and pull-through check of the back-up plate (reader 4.7 and 4.9).
+
+Bearing:      sigma_br = P / (D2 t2) <= F_bry                    ->  t_br = P / (D2 F_bry)
+Pull-through: shear on a cylinder at the inner edge of the head (reader fig. 4.7), D_fi = clearance hole
+              tau = N / (pi D_fi t2) <= tau_y = F_ty / sqrt(3)    ->  t_pt = N / (pi D_fi tau_y)
+Compression under the head: sigma = 4 N / (pi (D_fo^2 - D_fi^2)) <= F_bry
+
+N is the largest |axial force| of all launch load cases, compression included (A-20). P is the largest
+in-plane force. Both come from the fastener forces of backplate_sizing.py for the layout of each design.
+The plate thickness t2 is the larger of t_br and t_pt, rounded up to 0.01 mm.
+
+Ti-6Al-4V is the main design (4 x M5). Al 7075-T73 (4 x M4) is the material comparison.
+
+    python bearing_pullthrough.py
+"""
+from math import ceil, pi, sqrt
+from pathlib import Path
+
 import matplotlib.pyplot as plt
 
-P = 5240
-D2 = 5.0
-F_bry = 579
+OUT = Path(__file__).parent / "output"
 
-t_min = P / (D2 * F_bry)
-t = [1.0 + 0.02 * i for i in range(101)]
-stress = [P / (D2 * ti) for ti in t]
+DESIGNS = {
+    #               plate material and fastener of the design
+    "titanium": dict(material="Ti-6Al-4V", size="M5",
+                     Fty=869.5,   # tensile yield, A-basis [MPa]
+                     Fbry=1179,   # bearing yield, e/D = 1.5 [MPa]
+                     N=12859,     # max |axial force| per fastener, LC1 [N]
+                     P=5240,      # max in-plane force per fastener, LC1 [N]
+                     D2=5.0,      # fastener diameter [mm]
+                     Dfi=5.5,     # clearance hole, ISO 273 medium [mm]
+                     Dfo=8.72),   # head diameter, ISO 4762 [mm]
+    "aluminium": dict(material="Al 7075-T73", size="M4",
+                      Fty=385, Fbry=579,
+                      N=9885, P=4773,
+                      D2=4.0, Dfi=4.5, Dfo=7.22),
+}
 
-plt.figure(figsize=(8, 5))
-plt.plot(t, stress, label=f"Bearing stress (P = {P/1000:.2f} kN)")
-plt.axhline(F_bry, color="black", linestyle="--", label=f"Allowable = {F_bry} MPa")
-plt.plot(t_min, F_bry, "ro", label=f"Minimum thickness = {t_min:.2f} mm")
 
-plt.annotate(f"t = {t_min:.3f} mm", (t_min, F_bry),
-             textcoords="offset points", xytext=(5, 10))
-print(f"Minimum thickness = {t_min:.3f} mm")
+def check(d):
+    tau_y = d["Fty"] / sqrt(3)
+    t_br = d["P"] / (d["D2"] * d["Fbry"])
+    t_pt = d["N"] / (pi * d["Dfi"] * tau_y)
+    t2 = ceil(max(t_br, t_pt) * 100) / 100
+    sigma = 4 * d["N"] / (pi * (d["Dfo"] ** 2 - d["Dfi"] ** 2))
+    tau = d["N"] / (pi * d["Dfi"] * t2)
+    sigma_br = d["P"] / (d["D2"] * t2)
+    return dict(tau_y=tau_y, t_br=t_br, t_pt=t_pt, t2=t2, sigma=sigma, tau=tau, sigma_br=sigma_br,
+                ms_pt=tau_y / tau - 1, ms_br=d["Fbry"] / sigma_br - 1, ms_c=d["Fbry"] / sigma - 1)
 
-plt.xlabel("Back-up plate thickness $t_2$ [mm]")
-plt.ylabel(r"Bearing stress $\sigma_{br}$ [MPa]")
-plt.grid(True)
-plt.legend()
-plt.tight_layout()
-plt.savefig("bearing_thickness_aluminium.png", dpi=300)
-plt.show()
 
-from math import pi, sqrt
+def bearing_plot(name, d, r):
+    t = [0.5 + 0.02 * i for i in range(176)]
+    stress = [d["P"] / (d["D2"] * ti) for ti in t]
+    plt.figure(figsize=(8, 5))
+    plt.plot(t, stress, label=f"Bearing stress (P = {d['P'] / 1000:.2f} kN)")
+    plt.axhline(d["Fbry"], color="black", linestyle="--", label=f"Allowable = {d['Fbry']} MPa")
+    plt.plot(r["t_br"], d["Fbry"], "ro", label=f"Minimum thickness = {r['t_br']:.2f} mm")
+    plt.annotate(f"t = {r['t_br']:.3f} mm", (r["t_br"], d["Fbry"]), textcoords="offset points", xytext=(5, 10))
+    plt.xlabel("Back-up plate thickness $t_2$ [mm]")
+    plt.ylabel(r"Bearing stress $\sigma_{br}$ [MPa]")
+    plt.title(f"{d['material']}, {d['size']}")
+    plt.grid(True)
+    plt.legend()
+    plt.tight_layout()
+    OUT.mkdir(exist_ok=True)
+    plt.savefig(OUT / f"bearing_thickness_{name}.png", dpi=300)
 
-t2 = 1.64
 
-N = 12860
-Dfi = 5
-Fty = 869
+def main():
+    for name, d in DESIGNS.items():
+        r = check(d)
+        print(f"{d['material']}, 4 x {d['size']}")
+        print(f"  Bearing:      t_min = {r['t_br']:.3f} mm")
+        print(f"  Pull-through: t_min = {r['t_pt']:.3f} mm   (tau_y = {r['tau_y']:.1f} MPa)")
+        print(f"  Chosen t2     = {r['t2']:.2f} mm ({'pull-through' if r['t_pt'] > r['t_br'] else 'bearing'} governs)")
+        print(f"  Pull-through: tau      = {r['tau']:.1f} MPa,  MS = {r['ms_pt']:.3f}")
+        print(f"  Bearing:      sigma_br = {r['sigma_br']:.1f} MPa,  MS = {r['ms_br']:.3f}")
+        print(f"  Under head:   sigma    = {r['sigma']:.1f} MPa,  MS = {r['ms_c']:.3f}")
+        bearing_plot(name, d, r)
+    plt.show()
 
-tau_y = Fty / sqrt(3)
-tau = N / (pi * Dfi * t2)
-MS = tau_y / tau - 1
 
-print(f"Shear stress:     {tau:.0f} MPa")
-print(f"Margin of safety: {MS:.2f}")
-print("PASS" if MS >= 0 else "FAIL")
+if __name__ == "__main__":
+    main()
