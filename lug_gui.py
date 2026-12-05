@@ -118,7 +118,7 @@ class LugGUI(tk.Tk):
     def _build_fastener_tab(self, tab):
         ctl = ttk.Frame(tab)
         ctl.pack(fill="x")
-        self.fs_material = tk.StringVar(value="Ti-6Al-4V")
+        self.fs_material = tk.StringVar(value="Ti-15-3")
         self.fs_n = tk.StringVar(value="4")
         self.fs_sf = tk.DoubleVar(value=1.0)
         self.fs_mx = tk.BooleanVar(value=True)

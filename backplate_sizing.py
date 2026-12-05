@@ -23,7 +23,7 @@ and solved for D by bisection. The result is rounded up to the next standard siz
 and checked again at that size.
 
 Run:
-    python backplate_sizing.py                          # Ti-6Al-4V, 4 fasteners (the design in the report)
+    python backplate_sizing.py                          # Ti-15-3, 4 fasteners (the design in the report)
     python backplate_sizing.py --material "Al 7075-T6" --n 8
     python backplate_sizing.py --criterion tresca       # same, checked with Tresca
 """
@@ -52,6 +52,7 @@ MATERIALS = {
     "Ti-6Al-4V":        (827e6, 4430),
     "A286":             (585e6, 7920),
     "Steel 10.9":       (940e6, 7850),
+    "Ti-15-3":          (985e6, 4760),   # Ti-15V-3Cr-3Sn-3Al, aged, 0.2 % proof stress
     "Inconel 718":      (1034e6, 8190),
     "Steel 12.9":       (1100e6, 7850),
 }
@@ -624,7 +625,7 @@ def report_figures(d, sigma_y, sf, geo):
 def main():
     ap = argparse.ArgumentParser(description="Back-up plate and fastener sizing: n fasteners at the corners, "
                                              "Mohr's circle + von Mises")
-    ap.add_argument("--material", choices=list(MATERIALS), default="Ti-6Al-4V", help="fastener material")
+    ap.add_argument("--material", choices=list(MATERIALS), default="Ti-15-3", help="fastener material")
     ap.add_argument("--n", type=int, default=4, help="number of fasteners (multiple of 4), default 4")
     ap.add_argument("--sf", type=float, default=1.0,
                     help="extra safety factor on top of the design loads (default 1.0: f_d is already included)")

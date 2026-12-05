@@ -41,7 +41,7 @@ pip install -r requirements.txt
 | `python loads.py` | Print the 8 design load cases |
 | `python design_lug.py --check 10 47.5 6.5` | Check the final lug (D1, w, t1 in mm) |
 | `python design_lug.py` | Search for the lightest lug and write the LaTeX tables |
-| `python backplate_sizing.py` | Size the back-up plate: Ti-6Al-4V, 4 fasteners (the report design) |
+| `python backplate_sizing.py` | Size the back-up plate: Ti-15-3 fasteners, 4 fasteners (the report design) |
 | `python backplate_sizing.py --criterion tresca` | The same design, checked with Tresca for comparison |
 | `python lug_gui.py` | Graphical interface for both parts |
 
@@ -62,18 +62,18 @@ pip install -r requirements.txt
 | **Flange root, combined stress** | **0.005** | **LC1** (governs) |
 | Pin, double shear | 1.094 | LC1 |
 
-### Back-up plate (Ti-6Al-4V fasteners, σ_y = 827 MPa, SF = 1.0)
+### Back-up plate (Ti-15-3 fasteners, σ_y = 985 MPa, SF = 1.0)
 
-**4 × M5 at x = ±29.00 mm, z = ±16.25 mm · plate 73.0 × 47.5 mm · MS = +0.070**
+**4 × M5 at x = ±29.00 mm, z = ±16.25 mm · plate 73.0 × 47.5 mm · MS = +0.274**
 
 | Quantity | Value |
 |---|---|
-| Exact required diameter | D2 = 4.81 mm → next standard size **M5** |
+| Exact required diameter | D2 = 4.36 mm → next standard size **M5** |
 | Critical point | fastener 4, load case LC1 |
 | Forces | N = 12 410 N (tension), V = 5046 N (shear) |
 | Stresses | σ = 632.0 MPa, τ = 257.0 MPa |
 | Principal stresses | σ₁ = 723.3 MPa, σ₂ = −91.3 MPa |
-| von Mises stress | **773.1 MPa** (Tresca: 814.7 MPa, MS = +0.015) |
+| von Mises stress | **773.1 MPa** (Tresca: 814.7 MPa, MS = +0.209) |
 
 <p align="center">
   <img src="output/fig_backplate_4xM5.png" width="48%" alt="Back-up plate layout with fastener forces">
@@ -155,7 +155,7 @@ $$\frac{\pi D_2^2}{4} \cdot \frac{\sigma_y}{SF} = \max_{i,\,LC} \sqrt{\left(N_i^
 
 Because the positions change with D2, this single equation is solved by **bisection**. The result is rounded up to the next standard size (M3 – M12) and checked again at that size.
 
-**6. Hand check.** With all terms added as absolute values, N = (|Fy| + |Mx|/z + |Mz|/x)/4 and V = (√(Fx² + Fz²) + |My|/√(x² + z²))/4. This gives a slightly conservative D2 = 4.92 mm, against 4.81 mm exact.
+**6. Hand check.** With all terms added as absolute values, N = (|Fy| + |Mx|/z + |Mz|/x)/4 and V = (√(Fx² + Fz²) + |My|/√(x² + z²))/4. This gives a slightly conservative D2 = 4.51 mm, against 4.36 mm exact.
 
 > **Row pitch.** The program notes that the row pitch (6.5 D2) is above the reader's 2 – 3 D2 guideline. This is deliberate: the rows are placed at the plate edges to give Mx the longest lever arm, without making the plate larger. The report discusses this choice.
 
