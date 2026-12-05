@@ -40,20 +40,22 @@ TAU_PT = 0.577 * 827e6  # shear allowable of the plate for pull-through (von Mis
 
 
 def mass_of_size(size, cases, sigma_y, rho_b, rho_n=RHO_NUT, rho_p=RHO_PLATE, sigma_br=SIGMA_BR,
-                 tau_pt=TAU_PT, t_wall=T_WALL, n=4):
+                 tau_pt=TAU_PT, t_wall=T_WALL, n=4, geo=None, L=None, **kw):
+    """Plate thickness and masses for one standard size. geo = (lug w, t1, h) and L in m (default: the
+    report lug); kw: include_My / include_Mx as in backplate_sizing."""
     f = fs.FASTENERS[size]
     D = f["d"] * 1e-3
-    geo = (bp.LUG_W * 1e-3, bp.LUG_T1 * 1e-3, bp.LUG_H * 1e-3)
-    L = bp.LUG_L * 1e-3
+    geo = geo or (bp.LUG_W * 1e-3, bp.LUG_T1 * 1e-3, bp.LUG_H * 1e-3)
+    L = bp.LUG_L * 1e-3 if L is None else L
     x, z, W, H = bp.corner_layout(n, D, geo)
 
     V_max = N_max = 0.0
     for lc in cases:
-        F, M = fs.loads_at_plate(lc, L)
+        F, M = fs.loads_at_plate(lc, L, **kw)
         r = fs.fastener_forces(x, z, D, F, M)
         V_max = max(V_max, float(r["P"].max()))
         N_max = max(N_max, float(r["T"].max()))
-    Q, _ = bp.critical_load(x, z, cases, L)
+    Q, _ = bp.critical_load(x, z, cases, L, **kw)
     ms = sigma_y * np.pi * D ** 2 / 4 / Q - 1
 
     d_k, s, D_h = f["head"] * 1e-3, f["nut"] * 1e-3, f["hole"] * 1e-3
@@ -66,7 +68,7 @@ def mass_of_size(size, cases, sigma_y, rho_b, rho_n=RHO_NUT, rho_p=RHO_PLATE, si
     length = t2 + t_wall + m_nut_h + 2 * PITCH_ISO261[size] * 1e-3
     v_bolt = np.pi / 4 * D ** 2 * length + np.pi / 4 * d_k ** 2 * D
     v_nut = (np.sqrt(3) / 2 * s ** 2 - np.pi / 4 * D ** 2) * m_nut_h
-    m_f = n * (rho_b * v_bolt + rho_n * v_nut)
+    m_f = n * (rho_b * v_bolt + rho_n * v_nut)     # n bolts and n nuts
     return dict(size=size, W=W, H=H, V=V_max, N=N_max, t_br=t_br, t_pt=t_pt, t2=t2, l=length,
                 m_plate=m_plate, m_f=m_f, m_tot=m_plate + m_f, ms=ms)
 

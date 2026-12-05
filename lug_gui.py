@@ -13,6 +13,7 @@ import design_lug as dl
 import backplate_sizing as bt
 import fasteners as fs
 import lug
+import mass_check as mc
 from bruhn_curves import kbry, kt, kty
 from loads import (CSV_HEADER, F_D, M_ATTACHED, R_G_STOWED, LoadCase, launch_load_cases,
                    load_cases_from_csv, load_cases_to_csv)
@@ -138,6 +139,10 @@ class LugGUI(tk.Tk):
             row=1, column=1, sticky="w", padx=4)
         ttk.Checkbutton(ctl, text="Plate carries Mx", variable=self.fs_mx).grid(
             row=1, column=2, columnspan=2, sticky="w", padx=(16, 0))
+        self.fs_bearing = tk.DoubleVar(value=mc.SIGMA_BR / 1e6)
+        ttk.Label(ctl, text="Bearing allow. [MPa]").grid(row=1, column=4, sticky="e", padx=(16, 4))
+        ttk.Spinbox(ctl, from_=100, to=2000, increment=1, textvariable=self.fs_bearing, width=7).grid(
+            row=1, column=5, sticky="w")
         ttk.Button(ctl, text="Size back-up plate", command=self.search_fasteners).grid(row=0, column=6, padx=(16, 4))
         ttk.Button(ctl, text="Export tables", command=self.export_fasteners).grid(row=1, column=6, padx=(16, 4))
         self.fs_status = ttk.Label(tab, foreground="#555", text=(
@@ -178,6 +183,18 @@ class LugGUI(tk.Tk):
             self.fs_ftree.heading(c, text=hd)
             self.fs_ftree.column(c, width=wd, anchor="e")
         self.fs_ftree.pack(fill="both", expand=True)
+        mbox = ttk.LabelFrame(left, text="Mass check: plate (t2 from bearing / pull-through) + fasteners", padding=4)
+        mbox.pack(fill="x", pady=(6, 0))
+        mcols = ("size", "t_br", "t_pt", "t2", "plate", "fast", "tot")
+        self.fs_mtree = ttk.Treeview(mbox, columns=mcols, show="headings", height=3)
+        for c, hd, wd in zip(mcols, ("Size", "t_br", "t_pt", "t2 [mm]", "Plate [g]", "Fast. [g]", "Total [g]"),
+                             (40, 48, 48, 58, 66, 66, 70)):
+            self.fs_mtree.heading(c, text=hd)
+            self.fs_mtree.column(c, width=wd, anchor="e")
+        self.fs_mtree.tag_configure("best", background="#dff0d8")
+        self.fs_mtree.pack(fill="x")
+        self.fs_mnote = ttk.Label(mbox, text="", justify="left", font=("Consolas", 9))
+        self.fs_mnote.pack(fill="x")
 
         stress_box = ttk.Frame(bottom)
         stress_box.pack(side="right", fill="y", padx=(8, 0))
@@ -236,6 +253,30 @@ class LugGUI(tk.Tk):
             "Direct solve: one equation, one unknown (D); fasteners at the corners. "
             "The details of the design are shown below."))
         self.fs_tree.selection_set("0")
+        self._mass_check(d, cases, L, geo, kw)
+
+    def _mass_check(self, d, cases, L, geo, kw):
+        """Plate + fastener mass for the solved size and the next two sizes (mass_check.py)."""
+        self.fs_mtree.delete(*self.fs_mtree.get_children())
+        try:
+            sigma_br = float(self.fs_bearing.get()) * 1e6
+        except (tk.TclError, ValueError):
+            self.fs_mnote.config(text="Invalid bearing allowable.")
+            return
+        sigma_y, rho_b = bt.MATERIALS[self.fs_material.get()]
+        sizes = list(fs.FASTENERS)
+        i0 = sizes.index(d.size)
+        rows = [mc.mass_of_size(s, cases, sigma_y, rho_b, sigma_br=sigma_br, n=d.n, geo=geo, L=L, **kw)
+                for s in sizes[i0:i0 + 3]]
+        best = min(rows, key=lambda r: r["m_tot"])
+        for r in rows:
+            self.fs_mtree.insert("", "end", tags=("best",) if r is best else (), values=(
+                r["size"], f"{r['t_br'] * 1e3:.2f}", f"{r['t_pt'] * 1e3:.2f}", f"{r['t2'] * 1e3:.2f}",
+                f"{r['m_plate'] * 1e3:.1f}", f"{r['m_f'] * 1e3:.1f}", f"{r['m_tot'] * 1e3:.1f}"))
+        self.fs_mnote.config(text=(
+            f"Lightest: {best['size']}" + (" (= the minimum-area design)" if best["size"] == d.size else
+                                           f" (the minimum-area design is {d.size})")
+            + f"\nTi-6Al-4V plate, steel nuts, pull-through tau = {mc.TAU_PT / 1e6:.0f} MPa"))
 
     def _show_pattern(self, keep_lc=False):
         sel = self.fs_tree.selection()

@@ -170,7 +170,7 @@ Because the positions change with D2, this single equation is solved by **bisect
 
 > **Row pitch.** The program notes that the row pitch (6.5 D2) is above the reader's 2 – 3 D2 guideline. This is deliberate: the rows are placed at the plate edges to give Mx the longest lever arm, without making the plate larger. The report discusses this choice.
 
-In the interface, the **Back-up plate sizing** tab runs the same solve. Click *Size back-up plate* to see the Mohr's circle, the von Mises envelope, the forces on every fastener and a to-scale drawing of the plate.
+In the interface, the **Back-up plate sizing** tab runs the same solve. Click *Size back-up plate* to see the Mohr's circle, the von Mises envelope, the forces on every fastener and a to-scale drawing of the plate. Below the fastener forces, a *Mass check* table shows the plate thickness and the total mass for the chosen size and the next two sizes. The bearing allowable of the plate can be set in the *Bearing allow.* field.
 
 ---
 
