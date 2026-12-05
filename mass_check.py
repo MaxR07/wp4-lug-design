@@ -116,7 +116,7 @@ def main():
     lines = [r"\begin{table}[H]", r"\centering",
              r"\caption{Mass of the back-up plate and fasteners for the selected and the next larger fastener sizes.}",
              r"\label{tab:mass_check}", r"\begin{tabular}{lrrrrr}", r"\toprule",
-             r"Size & $t_2$ [mm] & $W \times H$ [mm] & $m_{plate}$ [g] & $m_f$ [g] & $m_{tot}$ [g] \\",
+             r"Size & $t_2$ [mm] & $W \times H$ [mm] & $m_{bp}$ [g] & $m_f$ [g] & $m_{tot}$ [g] \\",
              r"\midrule"]
     for r in rows:
         lines.append(f"{r['size']} & {r['t2'] * 1e3:.2f} & {r['W'] * 1e3:.1f} $\\times$ {r['H'] * 1e3:.1f} & "
