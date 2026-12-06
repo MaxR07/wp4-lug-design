@@ -21,7 +21,7 @@ clearance hole D_h from ISO 273, coarse pitch P from ISO 261. Washers are ignore
 
 Run:
     python mass_check.py                                   # Ti-15-3 bolts, steel nuts, as in the report
-    python mass_check.py --bearing 579 --fty 386           # other plate material: F_bry and F_ty [MPa]
+    python mass_check.py --bearing 579 --fty 434          # other plate material: F_bry and F_ty [MPa]
     python mass_check.py --material "Al 7075-T6" --nut-rho 2810
     python mass_check.py --sigma-y 385 --rho 2810 --nut-rho 2810   # any other bolt material
 """

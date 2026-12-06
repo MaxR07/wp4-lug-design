@@ -196,7 +196,7 @@ All files in `output/` are written by the scripts. Figures are saved as vector P
 
 ```
 ├── loads.py              # the 8 launch load cases; CSV import and export
-├── materials.py          # lug material data (Ti-6Al-4V, Al 7075-T6)
+├── materials.py          # lug material data (Ti-6Al-4V, Al 7075-T73, Al 7075-T6)
 ├── bruhn_curves.py       # digitised Bruhn charts D1.12 (K_t), D1.14 (K_bry), D1.15 (K_ty)
 ├── lug.py                # lug analysis: loads per flange, Bruhn check, root stresses, pin shear, mass
 ├── design_lug.py         # lug grid search and LaTeX export

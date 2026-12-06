@@ -47,6 +47,7 @@ LUG_W, LUG_T1, LUG_H, LUG_L = 47.5, 6.5, 30.0, 82.0
 MATERIALS = {
     "Al 2024-T3":       (324e6, 2780),
     "Al 7075-T6":       (469e6, 2810),
+    "Al 7075-T73":      (434e6, 2810),   # report Table 3.4 (material comparison)
     "Stainless A2-70":  (450e6, 7900),
     "Steel 8.8":        (640e6, 7850),
     "Ti-6Al-4V":        (827e6, 4430),

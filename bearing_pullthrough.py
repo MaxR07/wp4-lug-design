@@ -31,7 +31,8 @@ DESIGNS = {
                      Dfi=5.5,     # clearance hole, ISO 273 medium [mm]
                      Dfo=8.72),   # head diameter, ISO 4762 [mm]
     "aluminium": dict(material="Al 7075-T73", size="M4",
-                      Fty=385, Fbry=579,
+                      Fty=434,     # tensile yield, report Table 3.4 [MPa]
+                      Fbry=579,    # bearing yield, e/D = 1.5 (not in Table 3.4) [MPa]
                       N=9885, P=4773,
                       D2=4.0, Dfi=4.5, Dfo=7.22),
 }
