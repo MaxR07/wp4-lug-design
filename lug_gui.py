@@ -15,7 +15,7 @@ import fasteners as fs
 import lug
 import mass_check as mc
 from bruhn_curves import kbry, kt, kty
-from loads import (CSV_HEADER, F_D, M_ATTACHED, R_G_STOWED, LoadCase, launch_load_cases,
+from loads import (CSV_HEADER, F_D, M_ATTACHED, R_G_STOWED, LoadCase, design_load_cases, launch_load_cases,
                    load_cases_from_csv, load_cases_to_csv)
 from materials import MATERIALS
 
@@ -35,7 +35,7 @@ class LugGUI(tk.Tk):
         super().__init__()
         self.title("WP4 lug sizing (4.3)")
         self.minsize(980, 600)
-        self.base_cases = launch_load_cases()
+        self.base_cases = design_load_cases()
 
         self.vars = {k: tk.DoubleVar(value=v) for k, v in
                      (("D1", 10.0), ("w", 47.5), ("t1", 6.5), ("h", dl.H_GAP * 1e3), ("L", dl.L_ARM * 1e3))}
@@ -626,7 +626,7 @@ class LugGUI(tk.Tk):
         for key, val in (("mass", str(M_ATTACHED)), ("f_d", f"{F_D:.4f}"), ("y_G", str(R_G_STOWED[1])),
                          ("z_G", str(R_G_STOWED[2])), ("n_x", "-2, 2"), ("n_y", "-2, 2"), ("n_z", "-6, 2.5")):
             self.gen_vars[key].set(val)
-        self._set_cases(launch_load_cases())
+        self._set_cases(design_load_cases())
 
     def generate_cases(self):
         try:

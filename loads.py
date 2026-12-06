@@ -40,6 +40,30 @@ def launch_load_cases(mass=M_ATTACHED, r_g=R_G_STOWED, f_d=F_D, n_x=N_X, n_y=N_Y
     return cases
 
 
+# Thermal load cases (report section "Thermal load fail check"). The thermal force per fastener
+# (ECSS-E-HB-32-23A eq. 6.3.21) acts along the fastener axis (y). It acts on every fastener, so
+# N_FASTENERS * F_dT is added to Fy (the Fy/n term then gives F_dT on each fastener):
+#   hot case, launch: LC1 with F_dT = -70.95 N per fastener (wall and lug)
+#   cold case, orbit: largest in-orbit loads with F_dT = +146.21 N (lug, the larger of lug 146.21 / wall 105.67)
+# Ti-15-3 bolt, t2 = 1.49 mm.
+N_FASTENERS = 4
+F_DT_HOT = -70.95241543   # [N]
+F_DT_COLD = 146.2093      # [N]
+ORBIT_F = np.array([-2.054e-5, 0.0, 400.0])   # [N]
+ORBIT_M = np.array([22.22, 0.0, 2.896e-5])    # [Nm]
+
+
+def thermal_load_cases(n_fasteners=N_FASTENERS):
+    lc1 = launch_load_cases()[0]
+    return [LoadCase("LC9", lc1.F + np.array([0.0, n_fasteners * F_DT_HOT, 0.0]), lc1.M.copy()),
+            LoadCase("LC10", ORBIT_F + np.array([0.0, n_fasteners * F_DT_COLD, 0.0]), ORBIT_M.copy())]
+
+
+def design_load_cases(include_thermal=True):
+    """The 8 launch cases, plus the 2 thermal cases (LC9 hot/launch, LC10 cold/orbit)."""
+    return launch_load_cases() + (thermal_load_cases() if include_thermal else [])
+
+
 CSV_HEADER = ["name", "Fx_N", "Fy_N", "Fz_N", "Mx_Nm", "My_Nm", "Mz_Nm"]
 
 
@@ -64,5 +88,5 @@ def load_cases_to_csv(cases, path):
 if __name__ == "__main__":
     print(f"f_d = {F_D:.4f}")
     print(f"{'LC':<5}{'Fx':>9}{'Fy':>9}{'Fz':>9}{'Mx':>9}{'My':>9}{'Mz':>9}")
-    for lc in launch_load_cases():
+    for lc in design_load_cases():
         print(f"{lc.name:<5}" + "".join(f"{v:9.1f}" for v in (*lc.F, *lc.M)))

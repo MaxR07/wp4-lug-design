@@ -12,7 +12,7 @@ This repository contains the Python code behind the solar array attachment desig
 | **1. Lug** | pin hole D1, flange width w, flange thickness t1 | Section 2, *Lug sizing* | Bruhn lug analysis (WP4 reader), yield as failure condition |
 | **2. Back-up plate** | fastener diameter D2, fastener positions, plate W × H | Section 3.1 | Mohr's circle + von Mises at the critical fastener |
 
-Both parts check all **8 launch load cases** and give a margin of safety (MS) for every failure mode.
+Both parts check all **10 load cases** (8 launch cases and 2 thermal cases) and give a margin of safety (MS) for every failure mode.
 
 ---
 
@@ -38,7 +38,7 @@ pip install -r requirements.txt
 
 | Command | What it does |
 |---|---|
-| `python loads.py` | Print the 8 design load cases |
+| `python loads.py` | Print the 10 design load cases |
 | `python design_lug.py --check 10 47.5 6.5` | Check the final lug (D1, w, t1 in mm) |
 | `python design_lug.py` | Search for the lightest lug and write the LaTeX tables |
 | `python backplate_sizing.py` | Size the back-up plate: Ti-15-3 fasteners, 4 fasteners (the report design) |
@@ -59,10 +59,10 @@ pip install -r requirements.txt
 
 | Failure mode | MS | Load case |
 |---|---:|:---:|
-| Lug, oblique load (Bruhn) | 2.925 | LC1 |
+| Lug, oblique load (Bruhn) | 2.922 | LC9 |
 | Flange root, bending from Fx | 2.755 | LC1 |
-| **Flange root, combined stress** | **0.005** | **LC1** (governs) |
-| Pin, double shear | 1.094 | LC1 |
+| **Flange root, combined stress** | **0.004** | **LC9** (governs) |
+| Pin, double shear | 1.093 | LC9 |
 
 ### Back-up plate (Ti-15-3 fasteners, σ_y = 985 MPa, SF = 1.0)
 
@@ -93,6 +93,13 @@ $$\mathbf{F} = f_d \, m \, g_0 \, \mathbf{n}, \qquad \mathbf{M} = \mathbf{r}_G \
 - attached mass m = 24.14 kg, stowed centre of mass r_G;
 - Ariane 6 load factors n_x = ±2, n_y = ±2 and n_z = −6 or +2.5, which gives 8 combinations;
 - design factor f_d = 1.8975. It already contains the factor of safety and the 1.15 fitting factor, so the code uses **SF = 1.0** on top of these loads.
+
+Two thermal load cases are added (report section *Thermal load fail check*). The thermal force per fastener (ECSS-E-HB-32-23A eq. 6.3.21, Ti-15-3 bolt, t2 = 1.49 mm) acts along y on every fastener, so 4 × F_ΔT is added to F_y:
+
+- LC9, hot case at launch: LC1 with F_ΔT = −70.95 N per fastener (F_y = −1182.2 N);
+- LC10, cold case in orbit: the largest in-orbit loads (F_z = 400 N, M_x = 22.22 Nm) with F_ΔT = +146.21 N per fastener (lug, the larger of lug and wall).
+
+LC9 and LC10 do not change the fastener result (LC1 still governs). `bearing_pullthrough.py` also prints the pull-through check of the Ti plate with LC9. With the report convention (largest |N|, compression as pull-out) 1.49 mm gives MS = −0.0004 and 1.50 mm is needed. Taking only tension, the hot thermal force lowers the bolt tension and pull-through is not affected.
 
 Load cases can also be read from a CSV file (`--loads file.csv`, columns `name,Fx_N,Fy_N,Fz_N,Mx_Nm,My_Nm,Mz_Nm`) or edited in the interface's *Load cases* tab.
 
@@ -181,7 +188,7 @@ All files in `output/` are written by the scripts. Figures are saved as vector P
 
 | File | Content |
 |---|---|
-| `lug_loads.csv`, `tab_lug_loads.tex` | The 8 design load cases |
+| `lug_loads.csv`, `tab_lug_loads.tex` | The 10 design load cases |
 | `tab_lug_design.tex`, `tab_lug_materials.tex` | Lug design and its margins of safety |
 | `tab_backplate_sizing.tex` | Back-up plate design and the critical fastener |
 | `tab_backplate_coordinates.tex`, `backplate_coordinates.csv` | Fastener positions and forces in LC1 |
@@ -195,7 +202,7 @@ All files in `output/` are written by the scripts. Figures are saved as vector P
 ## Repository structure
 
 ```
-├── loads.py              # the 8 launch load cases; CSV import and export
+├── loads.py              # the 8 launch and 2 thermal load cases; CSV import and export
 ├── materials.py          # lug material data (Ti-6Al-4V, Al 7075-T73, Al 7075-T6)
 ├── bruhn_curves.py       # digitised Bruhn charts D1.12 (K_t), D1.14 (K_bry), D1.15 (K_ty)
 ├── lug.py                # lug analysis: loads per flange, Bruhn check, root stresses, pin shear, mass

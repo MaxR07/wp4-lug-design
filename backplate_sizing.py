@@ -35,7 +35,7 @@ from pathlib import Path
 import numpy as np
 
 import fasteners as fs
-from loads import launch_load_cases, load_cases_from_csv
+from loads import design_load_cases, load_cases_from_csv
 
 OUT = Path(__file__).parent / "output"
 
@@ -643,7 +643,7 @@ def main():
     global CRITERION
     CRITERION = a.criterion
 
-    cases = load_cases_from_csv(a.loads) if a.loads else launch_load_cases()
+    cases = load_cases_from_csv(a.loads) if a.loads else design_load_cases()
     L, geo = a.L / 1e3, (a.w / 1e3, a.t1 / 1e3, a.h / 1e3)
     kw = dict(include_My=not a.no_my, include_Mx=not a.no_mx)
     sigma_y = MATERIALS[a.material][0]

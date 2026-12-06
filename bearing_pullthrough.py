@@ -27,6 +27,7 @@ DESIGNS = {
                      Fbry=1179,   # bearing yield, e/D = 1.5 [MPa]
                      N=12859,     # max |axial force| per fastener, LC1 [N]
                      P=5240,      # max in-plane force per fastener, LC1 [N]
+                     N_tension_LC9=12339,   # max fastener tension in the thermal hot case LC9 [N]
                      D2=5.0,      # fastener diameter [mm]
                      Dfi=5.5,     # clearance hole, ISO 273 medium [mm]
                      Dfo=8.72),   # head diameter, ISO 4762 [mm]
@@ -68,6 +69,23 @@ def bearing_plot(name, d, r):
     plt.savefig(OUT / f"bearing_thickness_{name}.png", dpi=300)
 
 
+def thermal_check(d, r):
+    """Pull-through with the thermal hot case (LC9, report Ch. 5). F_DT_HOT acts on every fastener.
+
+    Report convention (A-20): the largest |N| sets pull-through, so a negative thermal force adds to
+    the largest compression. Physically, compression goes through plate-wall contact and the hot
+    thermal force lowers the bolt tension, so it does not load the head against the plate. Both are printed.
+    The thermal forces are for the Ti-15-3 bolt in the Ti-6Al-4V plate only.
+    """
+    from loads import F_DT_HOT, F_DT_COLD
+    N_th = d["N"] + abs(F_DT_HOT)
+    t_pt = N_th / (pi * d["Dfi"] * r["tau_y"])
+    ms = r["tau_y"] / (N_th / (pi * d["Dfi"] * r["t2"])) - 1
+    print(f"  Thermal hot case (LC9, F_dT = {F_DT_HOT:.1f} N per fastener, cold case {F_DT_COLD:.1f} N in orbit):")
+    print(f"    report convention, |N| = {N_th:.0f} N:  t_min = {t_pt:.3f} mm,  MS at t2 = {r['t2']:.2f} mm: {ms:.4f}")
+    print(f"    tension only (LC9 max tension {d['N_tension_LC9']:.0f} N): thermal force lowers it, not critical")
+
+
 def main():
     for name, d in DESIGNS.items():
         r = check(d)
@@ -78,6 +96,8 @@ def main():
         print(f"  Pull-through: tau      = {r['tau']:.1f} MPa,  MS = {r['ms_pt']:.3f}")
         print(f"  Bearing:      sigma_br = {r['sigma_br']:.1f} MPa,  MS = {r['ms_br']:.3f}")
         print(f"  Under head:   sigma    = {r['sigma']:.1f} MPa,  MS = {r['ms_c']:.3f}")
+        if "N_tension_LC9" in d:
+            thermal_check(d, r)
         bearing_plot(name, d, r)
     plt.show()
 

@@ -21,7 +21,7 @@ import numpy as np
 
 import lug
 from bruhn_curves import kbry, kt, kty
-from loads import F_D, launch_load_cases
+from loads import F_D, design_load_cases
 from materials import MATERIALS, TI6AL4V
 
 # ------------------------------------------------------------------ design inputs
@@ -84,7 +84,7 @@ def describe(D1, w, t1, mat, cases, h=H_GAP, L=L_ARM):
 
 def main(cases=None):
     OUT.mkdir(exist_ok=True)
-    cases = cases or launch_load_cases()
+    cases = cases or design_load_cases()
 
     # ---------------------------------------------------------------- loads on the lug
     print(f"Design factor f_d = {F_D:.4f}; flange gap h = {mm(H_GAP)} mm; arm L = {mm(L_ARM)} mm\n")
@@ -190,12 +190,12 @@ if __name__ == "__main__":
     ap.add_argument("--material", default="Ti-6Al-4V", choices=list(MATERIALS))
     ap.add_argument("--h", type=float, help="flange gap h in mm (default %.0f)" % (H_GAP * 1e3))
     ap.add_argument("--loads", help="CSV with design load cases (columns: name,Fx_N,Fy_N,Fz_N,Mx_Nm,My_Nm,Mz_Nm); "
-                                    "default: the 8 launch cases from loads.py")
+                                    "default: the 8 launch cases and 2 thermal cases from loads.py")
     args = ap.parse_args()
     if args.h is not None:
         H_GAP = args.h / 1e3
     from loads import load_cases_from_csv
-    user_cases = load_cases_from_csv(args.loads) if args.loads else launch_load_cases()
+    user_cases = load_cases_from_csv(args.loads) if args.loads else design_load_cases()
     if args.check:
         D1_, w_, t1_ = (v / 1e3 for v in args.check)
         print(f"{MATERIALS[args.material].name}, h = {mm(H_GAP)} mm, L = {mm(L_ARM)} mm, "
